@@ -1,0 +1,57 @@
+# Deploys the tracker to the Google Apps Script web app on every push to main.
+# Needs these repository secrets (Settings > Secrets and variables > Actions):
+#   CLASPRC_JSON       contents of ~/.clasprc.json after `clasp login`
+#   WIT_SCRIPT_ID      Apps Script project id
+#   WIT_DEPLOYMENT_ID  web app deployment id (between /s/ and /exec in the URL)
+#   WIT_SHEET_ID       Google Sheet id the script saves into (optional)
+name: Deploy to Apps Script
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - index.html
+      - apps-script/**
+      - scripts/deploy.js
+      - .github/workflows/deploy.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-script-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: github.repository_owner == 'manirathnamt-source'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install clasp
+        run: npm install -g @google/clasp@3.3.0
+
+      - name: Write clasp login
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          if [ -z "$CLASPRC_JSON" ]; then echo "CLASPRC_JSON secret is missing"; exit 1; fi
+          printf '%s' "$CLASPRC_JSON" > "$HOME/.clasprc.json"
+          chmod 600 "$HOME/.clasprc.json"
+
+      - name: Push and update the live deployment
+        env:
+          WIT_SCRIPT_ID: ${{ secrets.WIT_SCRIPT_ID }}
+          WIT_DEPLOYMENT_ID: ${{ secrets.WIT_DEPLOYMENT_ID }}
+          WIT_SHEET_ID: ${{ secrets.WIT_SHEET_ID }}
+        run: node scripts/deploy.js
+
+      - name: Remove clasp login
+        if: always()
+        run: rm -f "$HOME/.clasprc.json"

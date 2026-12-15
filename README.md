@@ -37,7 +37,9 @@ The tracker runs as a Google Apps Script web app inside your company Google acco
 
 ## Updating after a change
 
-Deploy from this repo with [clasp](https://github.com/google/clasp) instead of pasting files:
+**Automatic:** every push to `main` that changes `index.html`, `apps-script/` or the deploy script runs the *Deploy to Apps Script* GitHub Action, which pushes the code and moves the live deployment to a new version. It uses the repository secrets `CLASPRC_JSON`, `WIT_SCRIPT_ID`, `WIT_DEPLOYMENT_ID` and `WIT_SHEET_ID`. You can also run it by hand from the Actions tab. If it fails with an authorization error, run `clasp login` again and update `CLASPRC_JSON` with the new `~/.clasprc.json`.
+
+**By hand:** deploy from this repo with [clasp](https://github.com/google/clasp):
 
 1. Once: `npm install -g @google/clasp`, then `clasp login`, and turn on the Apps Script API at [script.google.com/home/usersettings](https://script.google.com/home/usersettings).
 2. Once: create `deploy.local.json` (it is not committed) with your ids:
