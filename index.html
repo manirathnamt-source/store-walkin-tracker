@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Store walk-in tracker</title>
+<meta name="claude:search" content="A store floor tool where staff tap their own tile to log each customer walk-in, then mark it sold with the bill number, no sale with a reason, or service only. Bills from the billing system are pasted in and matched to walk-ins, flagging missed taps and bills that do not match. A report shows walk-ins, conversion rate, sales and lost-sale reasons for each staff member and store. Each store signs in with its own PIN, and an admin PIN opens setup and all-store reports. Also called a footfall counter, retail conversion tracker or sales floor log.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1433;--pan:#131f4b;--pan2:#1a295e;--line:#2b3b7a;--ink:#eef1ff;--mut:#a7b1dc;--blue:#3b4fd8;--teal:#4fc1c6;--yel:#f7e463;--red:#e8452c}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(24px,4vw,34px);font-weight:800}
+h2{font-size:clamp(22px,3.4vw,32px);font-weight:800;margin:28px 0 12px}
+h3{font-size:19px;font-weight:600;margin:24px 0 10px}
+pre,.scroll{overflow-x:auto}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:0 16px;background:var(--pan2);font-weight:700}
+button:hover{filter:brightness(1.15)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+button.pri{background:var(--teal);color:#08202a}
+button.warn{background:var(--red);color:#fff}
+button.ghost{background:transparent;border:1px solid var(--line)}
+button.sm{min-height:36px;padding:0 12px;font-size:14px}
+input,select,textarea{background:#0e1840;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 12px;width:100%}
+textarea{min-height:130px;font-family:ui-monospace,Consolas,monospace;font-size:14px}
+label{display:block;font-size:13px;color:var(--mut);margin-bottom:4px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+header{background:var(--pan);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding-block:12px}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ctl select{width:auto;max-width:220px}.ctl input{width:auto}
+nav{display:flex;gap:4px;overflow-x:auto}
+nav a{flex:none;color:var(--mut);text-decoration:none;padding:10px 14px;border-bottom:3px solid transparent;font-weight:700}
+nav a.on{color:var(--ink);border-color:var(--teal)}
+.pill{font-size:13px;color:var(--mut);display:inline-flex;align-items:center;gap:6px}
+.pill i{width:9px;height:9px;border-radius:50%;background:var(--yel);display:inline-block}
+.pill.ok i{background:var(--teal)}.pill.bad i{background:var(--red)}
+main{padding-bottom:80px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-top:20px}
+.tile{background:var(--blue);color:#fff;border-radius:16px;min-height:150px;padding:16px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;position:relative;transition:transform .12s}
+.tile:active{transform:scale(.96)}
+.tile b{font:800 22px/1.1 "Red Hat Display",sans-serif}
+.tile .plus{position:absolute;right:14px;top:10px;font:800 34px/1 "Red Hat Display",sans-serif;opacity:.55}
+.tile .n{font:800 40px/1 "Red Hat Display",sans-serif}
+.tile small{display:block;font-size:14px;opacity:.9;font-weight:500}
+.tile.un{background:var(--pan2)}
+.tile.flash{animation:fl .5s}
+@keyframes fl{0%{background:var(--teal)}100%{}}
+.hint{color:var(--mut);font-size:14px;margin:8px 0 0}
+.list{display:grid;gap:8px}
+.row{background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.row .t{font-weight:700;font-variant-numeric:tabular-nums;width:3.2em}
+.row select{width:auto;min-height:40px}
+.row .acts{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.row .ex{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.row .ex>div{flex:1 1 140px}
+.chip{background:var(--pan2);border:1px solid var(--line);border-radius:999px;min-height:40px;padding:0 14px;font-weight:500}
+.chip.on{background:var(--teal);color:#08202a;border-color:var(--teal)}
+.badge{display:inline-block;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:700}
+.b-sold{background:var(--teal);color:#08202a}.b-lost{background:var(--red);color:#fff}.b-open{background:var(--yel);color:#2a2400}.b-x{background:var(--line)}
+.b-ok{background:var(--teal);color:#08202a}.b-warn{background:var(--yel);color:#2a2400}.b-bad{background:var(--red);color:#fff}
+.mut{color:var(--mut)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px}
+.kpi{background:var(--pan);border-radius:14px;padding:14px 16px}
+.kpi span{display:block;color:var(--mut);font-size:14px}
+.kpi b{font:800 clamp(19px,5vw,34px)/1.1 "Red Hat Display",sans-serif;white-space:nowrap}
+.kpi.hi b{color:var(--teal)}.kpi.lo b{color:var(--yel)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px}
+.card{background:var(--pan);border:1px solid var(--line);border-radius:14px;padding:16px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;align-items:end}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th{text-align:left;font-size:13px;color:var(--mut);font-weight:500;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.num,th.num{text-align:right}
+.bar{height:10px;background:var(--pan2);border-radius:5px;overflow:hidden;min-width:70px}
+.bar i{display:block;height:100%;background:var(--teal)}
+.bars{display:grid;gap:8px}
+.brow{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 3.5em;gap:10px;align-items:center;font-size:14px}
+.brow .bar{height:16px}.brow .bar i.r{background:var(--red)}
+.brow .num{text-align:right;font-weight:700}
+.hours{display:flex;align-items:flex-end;gap:4px;height:160px;padding-top:10px}
+.hours div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;position:relative}
+.hours .w{background:var(--blue);border-radius:4px 4px 0 0}
+.hours .s{background:var(--teal)}
+.hlab{display:flex;gap:4px;font-size:12px;color:var(--mut)}.hlab span{flex:1;text-align:center}
+.banner{background:var(--pan2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:16px}
+.empty{text-align:center;padding:48px 16px;background:var(--pan);border-radius:16px;margin-top:20px}
+.empty .ctl{justify-content:center;margin-top:14px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#fff;color:#0b1433;border-radius:12px;padding:8px 8px 8px 16px;display:none;align-items:center;gap:12px;box-shadow:0 8px 30px #0008;z-index:9;max-width:calc(100% - 32px);font-weight:500}
+#toast button{background:#0b1433;color:#fff}
+.srow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1.6fr) auto auto;gap:8px;align-items:center;margin-bottom:8px}
+.login{max-width:420px;margin:40px auto;background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:24px}.login>div{margin-bottom:14px}
+.srow2{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-bottom:8px}
+.chk{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mut);margin:0}
+.chk input{width:22px;min-height:22px}
+@media(max-width:600px){.srow{grid-template-columns:1fr 1fr}.srow input[type=text]:first-child{grid-column:1/-1}}
+@media(prefers-reduced-motion:reduce){.tile,.tile.flash{transition:none;animation:none}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header>
+  <div class="wrap top">
+    <h1>Walk-in tracker</h1>
+    <div class="ctl">
+      <select id="store" aria-label="Store"></select>
+      <input id="date" type="date" aria-label="Date">
+      <span id="sync" class="pill"><i></i><span>Connecting…</span></span>
+      <span id="who" class="pill"></span>
+    </div>
+  </div>
+  <div class="wrap"><nav id="nav">
+    <a href="#floor" data-v="floor">Floor</a>
+    <a href="#bills" data-v="bills">Bills &amp; matching</a>
+    <a href="#report" data-v="report">Staff conversion</a>
+    <a href="#setup" data-v="setup">Setup</a>
+  </nav></div>
+</header>
+<main class="wrap" id="main"><p class="hint" style="margin-top:24px">Loading…</p></main>
+<div id="toast" role="status"><span id="tmsg"></span><button id="tbtn" class="sm"></button></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const pd=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c)};
+const addD=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ymd(d)};
+const today=()=>ymd(new Date());
+const inr=n=>'₹'+Math.round(n||0).toLocaleString('en-IN');
+const pct=(a,b)=>b?Math.round(a*100/b)+'%':'–';
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const hm=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};
+const bkey=n=>'b_'+String(n).trim().toUpperCase().replace(/[^A-Z0-9_-]/g,'_');
+const num=v=>{const n=parseFloat(String(v??'').replace(/[^0-9.\-]/g,''));return isFinite(n)?n:0};
+const LS={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const DEF_REASONS=['Just browsing','Price too high','Design not available','Size not available','Will come back','Comparing other stores','Other'];
+const isObj=v=>v&&typeof v==='object'&&!Array.isArray(v);
+function merge(a,b){for(const k in b){if(isObj(b[k])&&isObj(a[k]))a[k]=merge({...a[k]},b[k]);else a[k]=b[k]}return a}
+function firstOfPrevMonth(){const d=new Date();return ymd(new Date(d.getFullYear(),d.getMonth()-1,1))}
+
+const S={cfg:null,cfgLoaded:false,days:{},daysLoaded:false,mode:'loading',view:'floor',
+  store:LS.get('wit-store'),date:today(),exp:null,draft:null,dirty:false,readonly:false,
+  range:{from:addD(today(),-6),to:today(),k:'7d'},rstore:'cur',login:LS.get('wit-login')};
+async function sha(t){try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch(e){let h=2166136261;for(const c of t){h^=c.charCodeAt(0);h=Math.imul(h,16777619)>>>0}return 'f'+h.toString(16)}}
+const pinHash=(scope,pin)=>sha('wit:'+scope+':'+pin);
+const secured=()=>!!(S.cfg&&S.cfg.adminPin);
+function loginOk(){const L=S.login;if(!secured())return true;if(!L)return false;if(L.role==='admin')return L.h===S.cfg.adminPin;const st=S.cfg.stores.find(x=>x.id===L.store);return !!(st&&st.pin&&st.pin===L.h)}
+const isAdmin=()=>!secured()||(loginOk()&&S.login.role==='admin');
+const lockStore=()=>secured()&&loginOk()&&S.login.role==='store'?S.login.store:null;
+let db=null,unsubDays=null,cut=null;
+
+/* ---------- data ---------- */
+function setSync(cls,txt){const p=$('#sync');p.className='pill '+cls;p.lastChild.textContent=txt}
+async function init(){
+  if(!(window.claude&&claude.use)){goLocal();return}
+  const t=setTimeout(()=>{if(S.mode==='loading')setSync('','Still connecting…')},10000);
+  try{db=await claude.use('db')}catch(e){db=null}
+  clearTimeout(t);
+  if(!db){goLocal();return}
+  S.mode='db';setSync('','Loading data…');
+  const lt=setTimeout(()=>{if(!S.cfgLoaded)setSync('bad','Can’t reach shared data yet')},10000);
+  db.doc('config/main').onSnapshot(s=>{
+    if(s.exists){S.cfg=norm(s.data());S.cfgLoaded=true}
+    else if(!s.metadata.fromCache){S.cfg=null;S.cfgLoaded=true}
+    if(S.cfgLoaded){clearTimeout(lt);setSync('ok','Shared · live')}
+    render();
+  },e=>{clearTimeout(lt);S.cfgLoaded=true;setSync('bad','Data unavailable');render()});
+  subDays(firstOfPrevMonth());
+}
+function subDays(c){
+  if(S.mode!=='db'){return}
+  if(cut&&c>=cut)return;
+  cut=c;if(unsubDays)unsubDays();
+  unsubDays=db.collection('days').where('date','>=',c).onSnapshot(q=>{
+    const m={};q.docs.forEach(d=>{m[d.id]=d.data()});S.days=m;
+    if(!q.metadata.fromCache)S.daysLoaded=true;render();
+  },e=>{S.daysLoaded=true;setSync('bad','Data unavailable');render()});
+}
+function goLocal(){
+  S.mode='local';S.cfg=LS.get('wit-cfg');S.cfg=S.cfg?norm(S.cfg):null;S.days=LS.get('wit-days')||{};
+  S.cfgLoaded=S.daysLoaded=true;setSync('','Saved on this device only');render();
+}
+function norm(c){return{adminPin:c.adminPin||'',stores:Array.isArray(c.stores)?c.stores:[],staff:Array.isArray(c.staff)?c.staff:[],reasons:Array.isArray(c.reasons)&&c.reasons.length?c.reasons:DEF_REASONS}}
+function errMsg(e){
+  if(e&&e.code==='quota_exceeded')return 'Storage is full: remove sample or old data in Setup.';
+  if(e&&e.code==='invalid_argument'){S.readonly=true;return 'You have view-only access, so this was not saved.'}
+  return 'Not saved, please try again.';
+}
+const chains={};
+function patch(store,date,obj){
+  const id=store+'_'+date;
+  if(S.mode==='local'){S.days[id]=merge(S.days[id]||{store,date,w:{},b:{}},obj);LS.set('wit-days',S.days);render();return Promise.resolve()}
+  if(S.mode!=='db')return Promise.reject({code:'unavailable'});
+  const ref=db.doc('days/'+id);
+  const run=async()=>{
+    try{await ref.update(obj)}
+    catch(e){if(e&&e.code==='invalid_argument'){const s=await ref.get();if(s.exists)await ref.update(obj);else await ref.set(merge({store,date,w:{},b:{}},obj))}else throw e}
+  };
+  const p=(chains[id]||Promise.resolve()).catch(()=>{}).then(run);
+  chains[id]=p;p.catch(e=>toast(errMsg(e)));return p;
+}
+async function saveCfg(c){
+  if(S.mode==='local'){S.cfg=norm(c);LS.set('wit-cfg',S.cfg);render();return}
+  await db.doc('config/main').set(c);
+}
+async function delDay(id){
+  if(S.mode==='local'){delete S.days[id];LS.set('wit-days',S.days);return}
+  await db.doc('days/'+id).delete();
+}
+
+/* ---------- helpers ---------- */
+const stores=()=>S.cfg?S.cfg.stores:[];
+const staffOf=st=>S.cfg?S.cfg.staff.filter(s=>s.store===st&&s.active!==false):[];
+const sName=id=>{if(!id||id==='-')return 'Unassigned';const s=S.cfg&&S.cfg.staff.find(x=>x.id===id);return s?s.name:'Former staff'};
+const stName=id=>{const s=stores().find(x=>x.id===id);return s?s.name:id};
+function matchStaff(store,txt){
+  const t=String(txt||'').trim().toLowerCase();if(!t||!S.cfg)return null;
+  const L=S.cfg.staff.filter(s=>s.store===store);
+  const f=L.find(s=>s.name.toLowerCase()===t||String(s.code||'').toLowerCase()===t)||L.find(s=>s.name.toLowerCase().startsWith(t)||t.startsWith(s.name.toLowerCase()));
+  return f?f.id:null;
+}
+const dayDoc=(st,d)=>S.days[st+'_'+d]||{w:{},b:{}};
+function dayInfo(d){
+  const W=Object.entries(d.w||{}).filter(([,v])=>v&&!v.del).map(([id,v])=>({id,...v})).sort((a,b)=>a.t-b.t);
+  const B=Object.entries(d.b||{}).filter(([,v])=>v&&!v.del).map(([k,v])=>({k,...v})).sort((a,b)=>String(a.tm||'').localeCompare(String(b.tm||'')));
+  const pos=B.length>0,by={};
+  W.forEach(w=>{if(w.o==='sold'&&w.b){const k=bkey(w.b);const b=d.b&&d.b[k];w.bill=b&&!b.del?b:null;w.ver=!!w.bill;w.nf=pos&&!w.ver;w.amt=w.bill?num(w.bill.a):num(w.a);if(w.ver&&!by[k])by[k]=w}else if(w.o==='sold'){w.nf=pos;w.amt=num(w.a)}});
+  B.forEach(b=>{b.w=by[b.k]||null});
+  return{W,B,pos};
+}
+const canWrite=()=>!S.readonly&&(S.mode==='local'||(S.mode==='db'&&S.cfgLoaded));
+
+/* ---------- toast ---------- */
+let tt=null,tfn=null;
+function toast(msg,label,fn){$('#tmsg').textContent=msg;const b=$('#tbtn');b.style.display=label?'':'none';b.textContent=label||'';tfn=fn||null;$('#toast').style.display='flex';clearTimeout(tt);tt=setTimeout(()=>{$('#toast').style.display='none'},label?6000:3500)}
+$('#tbtn').addEventListener('click',()=>{if(tfn)tfn();$('#toast').style.display='none'});
+
+/* ---------- render ---------- */
+function header(){
+  const ls=lockStore(),st=ls?stores().filter(s=>s.id===ls):stores();
+  if(ls)S.store=ls;
+  $('#store').disabled=!!ls;
+  $('#who').innerHTML=secured()&&loginOk()?`<span>${S.login.role==='admin'?'Admin':'Store login'}</span><button class="ghost sm" data-act="logout">Log out</button>`:'';
+  const sa=document.querySelector('#nav a[data-v=setup]');if(sa)sa.style.display=isAdmin()?'':'none';
+  if(st.length&&!st.find(s=>s.id===S.store))S.store=st[0].id;
+  const sel=$('#store');
+  sel.innerHTML=st.length?st.map(s=>`<option value="${esc(s.id)}"${s.id===S.store?' selected':''}>${esc(s.name)}</option>`).join(''):'<option>No stores yet</option>';
+  $('#date').value=S.date;$('#date').max=today();
+  document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===S.view));
+}
+function render(force){
+  if(document.activeElement!==$('#store'))header();
+  const m=$('#main'),ae=document.activeElement;
+  if(!force&&ae&&m.contains(ae)&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)){S.dirty=true;return}
+  if(!force&&S.view==='setup'&&S.draft)return;
+  S.dirty=false;
+  if(!S.cfgLoaded){m.innerHTML='<p class="hint" style="margin-top:24px">Loading stores and staff…</p>';return}
+  if(secured()&&!loginOk()){m.innerHTML=vLogin();return}
+  if(S.view==='setup'&&!isAdmin()){location.hash='floor';return}
+  if(S.view==='setup'){m.innerHTML=vSetup();return}
+  if(!S.cfg||!stores().length){m.innerHTML=vEmpty();return}
+  m.innerHTML=S.view==='bills'?vBills():S.view==='report'?vReport():vFloor();
+}
+$('#main').addEventListener('focusout',()=>setTimeout(()=>{if(S.dirty&&!$('#main').contains(document.activeElement))render()},50));
+
+function vLogin(){
+  const L=stores().filter(s=>s.pin);
+  return `<form class="login" id="f-login"><h2 style="margin-top:0">Sign in to your store</h2>
+  <div><label for="lg-st">Store</label><select id="lg-st">${L.map(s=>`<option value="${esc(s.id)}"${s.id===S.store?' selected':''}>${esc(s.name)}</option>`).join('')}<option value="admin">Admin (all stores)</option></select></div>
+  <div><label for="lg-pin">PIN</label><input id="lg-pin" type="password" inputmode="numeric" autocomplete="current-password"></div>
+  <button class="pri" type="submit" style="width:100%">Sign in</button>
+  <p class="hint">This device stays signed in until someone logs out.</p></form>`;
+}
+function vEmpty(){
+  return `<div class="empty"><h2 style="margin-top:0">Add your stores and staff to start</h2>
+  <p class="mut">Each staff member gets a tile on the floor screen. One tap logs a walk-in for them.</p>
+  <div class="ctl"><button class="pri" data-act="go-setup">Set up stores and staff</button><button class="ghost" data-act="sample">Load 7 days of sample data</button></div></div>`;
+}
+
+function vFloor(){
+  const d=dayDoc(S.store,S.date),{W}=dayInfo(d),isToday=S.date===today();
+  const staff=staffOf(S.store);
+  const cnt=id=>{const L=W.filter(w=>(w.s||'-')===id&&w.o!=='x');const s=L.filter(w=>w.o==='sold').length;return{n:L.length,s}};
+  const tile=(id,name,cls)=>{const c=cnt(id);return `<button class="tile ${cls||''}" data-act="tap" data-s="${esc(id)}" ${canWrite()?'':'disabled'} aria-label="Log a walk-in for ${esc(name)}"><span class="plus">+</span><b>${esc(name)}</b><span><span class="n">${c.n}</span><small>${c.s} sold · ${pct(c.s,c.n)} conversion</small></span></button>`};
+  const open=W.filter(w=>w.o==='open'||!w.o),closed=W.filter(w=>w.o&&w.o!=='open').reverse();
+  const tot=W.filter(w=>w.o!=='x'),sold=tot.filter(w=>w.o==='sold');
+  return `${isToday?'':`<div class="banner">You are viewing <b>${esc(S.date)}</b>. Taps are recorded on that date. <button class="sm" data-act="to-today">Back to today</button></div>`}
+  <div class="tiles">${staff.map(s=>tile(s.id,s.name)).join('')}${tile('-','Unassigned','un')}</div>
+  <p class="hint">Tap your tile each time you start attending a customer. ${tot.length} walk-ins, ${sold.length} sold, ${pct(sold.length,tot.length)} conversion at ${esc(stName(S.store))} ${isToday?'today':'on '+esc(S.date)}.</p>
+  <h2>Waiting for an outcome <span class="mut">(${open.length})</span></h2>
+  <div class="list">${open.length?open.map(rowOpen).join(''):'<p class="mut">No open walk-ins. Each new tap appears here until it is marked sold, no sale or service.</p>'}</div>
+  <h3>Closed ${isToday?'today':''} (${closed.length})</h3>
+  <div class="list">${closed.map(rowClosed).join('')||'<p class="mut">None yet.</p>'}</div>`;
+}
+function staffSel(cur,act,id){
+  const L=staffOf(S.store);if(cur&&cur!=='-'&&!L.find(s=>s.id===cur))L.push({id:cur,name:sName(cur)});
+  return `<select data-act="${act}" data-w="${esc(id)}" aria-label="Staff">${L.map(s=>`<option value="${esc(s.id)}"${s.id===cur?' selected':''}>${esc(s.name)}</option>`).join('')}<option value="-"${!cur||cur==='-'?' selected':''}>Unassigned</option></select>`;
+}
+function rowOpen(w){
+  const e=S.exp&&S.exp.id===w.id?S.exp.mode:null;
+  let ex='';
+  if(e==='sold')ex=`<div class="ex"><div><label for="bn-${w.id}">Bill number</label><input id="bn-${w.id}" type="text" data-f="bn" autocomplete="off"></div><div><label for="ba-${w.id}">Amount (₹)</label><input id="ba-${w.id}" type="text" inputmode="decimal" data-f="ba"></div><button class="pri" data-act="save-sold" data-w="${w.id}">Save</button><button class="ghost" data-act="cancel">Cancel</button></div>`;
+  if(e==='lost')ex=`<div class="ex">${(S.cfg.reasons||DEF_REASONS).map(r=>`<button class="chip" data-act="save-lost" data-w="${w.id}" data-r="${esc(r)}">${esc(r)}</button>`).join('')}<button class="ghost sm" data-act="cancel">Cancel</button></div>`;
+  return `<div class="row" data-row="${w.id}"><span class="t">${hm(w.t)}</span>${staffSel(w.s,'reassign',w.id)}${w.late?'<span class="badge b-warn">added later</span>':''}
+  <div class="acts"><button class="pri sm" data-act="exp" data-m="sold" data-w="${w.id}">Sold</button><button class="warn sm" data-act="exp" data-m="lost" data-w="${w.id}">No sale</button><button class="sm" data-act="svc" data-w="${w.id}" title="Service, repair or delivery visit: left out of conversion">Service only</button><button class="ghost sm" data-act="del" data-w="${w.id}" aria-label="Delete mistaken tap">✕</button></div>${ex}</div>`;
+}
+function rowClosed(w){
+  const o=w.o==='sold'?`<span class="badge b-sold">Sold</span> Bill ${esc(w.b||'–')} · ${inr(w.amt)} ${w.ver?'<span class="badge b-ok">matched</span>':w.nf?'<span class="badge b-bad">bill not in POS</span>':''}`
+   :w.o==='lost'?`<span class="badge b-lost">No sale</span> ${esc(w.r||'')}`:'<span class="badge b-x">Service only</span>';
+  return `<div class="row"><span class="t">${hm(w.t)}</span><b>${esc(sName(w.s))}</b><span>${o}</span><div class="acts"><button class="ghost sm" data-act="reopen" data-w="${w.id}">Reopen</button></div></div>`;
+}
+
+function vBills(){
+  const d=dayDoc(S.store,S.date),{W,B,pos}=dayInfo(d);
+  const matched=B.filter(b=>b.w).length,miss=B.filter(b=>!b.w),nf=W.filter(w=>w.o==='sold'&&w.nf);
+  const mism=B.filter(b=>b.w&&b.s&&matchStaff(S.store,b.s)&&matchStaff(S.store,b.s)!==(b.w.s||'-'));
+  const linkable=W.filter(w=>w.o!=='sold'&&w.o!=='x');
+  const staffOpts=staffOf(S.store).map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')+'<option value="-">Unassigned</option>';
+  const rows=B.map(b=>{
+    const ps=matchStaff(S.store,b.s);
+    let wcell,act='';
+    if(b.w){wcell=`<span class="badge b-ok">matched</span> ${esc(sName(b.w.s))} · ${hm(b.w.t)}${ps&&ps!==(b.w.s||'-')?' <span class="badge b-warn">staff differs</span>':''}`}
+    else{wcell='<span class="badge b-bad">no walk-in tapped</span>';
+      act=`<div class="ctl">${linkable.length?`<select data-act="link" data-b="${esc(b.k)}" aria-label="Link to a walk-in"><option value="">Link to walk-in…</option>${linkable.map(w=>`<option value="${esc(w.id)}">${hm(w.t)} ${esc(sName(w.s))} (${w.o==='lost'?'no sale':'open'})</option>`).join('')}</select>`:''}
+      <button class="sm" data-act="addmiss" data-b="${esc(b.k)}" data-ps="${esc(ps||'-')}">Add missed walk-in${ps?' for '+esc(sName(ps)):''}</button></div>`}
+    return `<tr><td><b>${esc(b.n)}</b></td><td>${esc(b.tm||'')}</td><td class="num">${inr(b.a)}</td><td>${esc(b.s||'')}</td><td>${wcell}</td><td>${act}<button class="ghost sm" data-act="delbill" data-b="${esc(b.k)}" aria-label="Remove bill">✕</button></td></tr>`;
+  }).join('');
+  return `<h2>${pos?`${pct(matched,B.length)} of bills have a walk-in tap`:'Add the day’s bills to check every sale'}</h2>
+  <div class="kpis">
+    <div class="kpi"><span>Bills in POS</span><b>${B.length}</b></div>
+    <div class="kpi hi"><span>Matched to a walk-in</span><b>${matched}</b></div>
+    <div class="kpi lo"><span>Bills with no walk-in tap</span><b>${miss.length}</b></div>
+    <div class="kpi lo"><span>Sold, bill not in POS</span><b>${pos?nf.length:'–'}</b></div>
+    <div class="kpi"><span>Staff differs from POS</span><b>${mism.length}</b></div>
+  </div>
+  <div class="grid2" style="margin-top:16px">
+    <form class="card" id="f-paste"><h3 style="margin-top:0">Paste bills from your billing system</h3>
+      <label for="pastebox">One bill per line: bill number, amount, staff name or code, time. Copy the columns from Excel or a POS export.</label>
+      <textarea id="pastebox" placeholder="INV-1042, 18500, Priya, 11:42&#10;INV-1043, 7200, P02, 12:10"></textarea>
+      <div class="ctl" style="margin-top:10px"><button class="pri" type="submit">Import for ${esc(S.date)}</button></div></form>
+    <form class="card" id="f-bill"><h3 style="margin-top:0">Add one bill</h3>
+      <div class="form"><div><label for="nb-n">Bill number</label><input id="nb-n" type="text" required></div>
+      <div><label for="nb-a">Amount (₹)</label><input id="nb-a" type="text" inputmode="decimal"></div>
+      <div><label for="nb-s">Billed by</label><select id="nb-s"><option value="">–</option>${staffOpts}</select></div>
+      <div><label for="nb-t">Time</label><input id="nb-t" type="time"></div>
+      <button class="pri" type="submit">Add bill</button></div></form>
+  </div>
+  <h3>Bills for ${esc(stName(S.store))} on ${esc(S.date)}</h3>
+  ${B.length?`<table class="stack"><thead><tr><th>Bill no</th><th>Time</th><th class="num">Amount</th><th>POS staff</th><th>Walk-in</th><th></th></tr></thead><tbody>${rows}</tbody></table>`:'<p class="mut">No bills added for this day yet.</p>'}
+  ${nf.length?`<h3>Marked sold, but the bill is not in POS</h3><p class="mut">Usually a typo in the bill number. Fix it and it will match.</p><div class="list">${nf.map(w=>`<div class="row"><span class="t">${hm(w.t)}</span><b>${esc(sName(w.s))}</b><span>Entered bill <b>${esc(w.b||'none')}</b> · ${inr(w.a)}</span><div class="ex"><div><label for="fx-${w.id}">Correct bill number</label><input id="fx-${w.id}" type="text"></div><button class="pri sm" data-act="fixbill" data-w="${w.id}">Save</button></div></div>`).join('')}</div>`:''}`;
+}
+
+function aggregate(from,to,which){
+  const R={},tot={walk:0,sold:0,ver:0,sales:0,lost:0,svc:0,open:0,bills:0,matched:0,missed:0,nf:0},reasons={},hours={};
+  const row=id=>R[id]||(R[id]={id,walk:0,sold:0,ver:0,sales:0,lost:0,open:0,missed:0,late:0,nf:0,reasons:{}});
+  const days=new Set();
+  for(const k in S.days){const d=S.days[k];if(!d||d.date<from||d.date>to)continue;if(which!=='all'&&d.store!==which)continue;
+    days.add(d.date);const{W,B}=dayInfo(d);
+    W.forEach(w=>{if(w.o==='x'){tot.svc++;return}const r=row(w.s||'-');r.walk++;tot.walk++;const h=new Date(w.t).getHours();const H=hours[h]||(hours[h]={w:0,s:0});H.w++;if(w.late)r.late++;
+      if(w.o==='sold'){r.sold++;tot.sold++;r.sales+=w.amt;tot.sales+=w.amt;H.s++;if(w.ver){r.ver++;tot.ver++}if(w.nf){r.nf++;tot.nf++}}
+      else if(w.o==='lost'){r.lost++;tot.lost++;const x=w.r||'Other';r.reasons[x]=(r.reasons[x]||0)+1;reasons[x]=(reasons[x]||0)+1}
+      else{r.open++;tot.open++}});
+    B.forEach(b=>{tot.bills++;if(b.w)tot.matched++;else{tot.missed++;row(matchStaff(d.store,b.s)||'-').missed++}});
+  }
+  return{R:Object.values(R),tot,reasons,hours,days:days.size};
+}
+function vReport(){
+  const{from,to,k}=S.range;subDays(from<firstOfPrevMonth()?from:firstOfPrevMonth());
+  const which=S.rstore==='all'&&isAdmin()?'all':S.store;
+  const{R,tot,reasons,hours}=aggregate(from,to,which);
+  R.sort((a,b)=>(b.walk?b.sold/b.walk:0)-(a.walk?a.sold/a.walk:0)||b.walk-a.walk);
+  const ranked=R.filter(r=>r.id!=='-'&&r.walk>=5),best=ranked[0];
+  const title=tot.walk?`${pct(tot.sold,tot.walk)} of walk-ins bought${best?` · ${esc(sName(best.id))} leads at ${pct(best.sold,best.walk)}`:''}`:'No walk-ins in this period';
+  const chips=[['today','Today'],['yday','Yesterday'],['7d','Last 7 days'],['mtd','This month'],['lm','Last month']].map(([v,l])=>`<button class="chip${k===v?' on':''}" data-act="range" data-k="${v}">${l}</button>`).join('');
+  const maxR=Math.max(1,...Object.values(reasons));
+  const hs=Object.keys(hours).map(Number);const h0=hs.length?Math.min(...hs):10,h1=hs.length?Math.max(...hs):21;
+  const maxH=Math.max(1,...Object.values(hours).map(h=>h.w));const HR=[];for(let h=h0;h<=h1;h++)HR.push(h);
+  const topR=r=>{const e=Object.entries(r.reasons).sort((a,b)=>b[1]-a[1])[0];return e?`${esc(e[0])} (${e[1]})`:'–'};
+  return `<div class="ctl" style="margin-top:20px">${chips}</div>
+  <div class="ctl" style="margin-top:10px"><div><label for="r-from">From</label><input id="r-from" type="date" value="${from}" data-act="rfrom"></div><div><label for="r-to">To</label><input id="r-to" type="date" value="${to}" data-act="rto"></div>
+  <div><label for="r-st">Stores</label><select id="r-st" data-act="rstore"><option value="cur"${S.rstore!=='all'?' selected':''}>${esc(stName(S.store))}</option>${isAdmin()?`<option value="all"${S.rstore==='all'?' selected':''}>All stores</option>`:''}</select></div></div>
+  <h2>${title}</h2>
+  <div class="kpis">
+    <div class="kpi"><span>Walk-ins</span><b>${tot.walk}</b></div>
+    <div class="kpi hi"><span>Sold</span><b>${tot.sold}</b></div>
+    <div class="kpi hi"><span>Conversion</span><b>${pct(tot.sold,tot.walk)}</b></div>
+    <div class="kpi"><span>Sales</span><b>${inr(tot.sales)}</b></div>
+    <div class="kpi"><span>Average bill</span><b>${tot.sold?inr(tot.sales/tot.sold):'–'}</b></div>
+    <div class="kpi lo"><span>POS bills with a tap</span><b>${pct(tot.matched,tot.bills)}</b></div>
+  </div>
+  <p class="hint">Service-only visits (${tot.svc}) are left out. ${tot.open?`${tot.open} walk-ins still have no outcome and count as not sold.`:''} ${tot.missed?`${tot.missed} POS bills had no walk-in tap, so real walk-ins were higher than counted.`:''}</p>
+  <h3>Conversion by staff</h3>
+  <div class="scroll"><table><thead><tr><th>Staff</th><th class="num">Walk-ins</th><th class="num">Sold</th><th>Conversion</th><th class="num">Sales</th><th class="num">Avg bill</th><th class="num">No sale</th><th>Top reason lost</th><th class="num">Matched to POS</th><th class="num">Missed taps</th></tr></thead><tbody>
+  ${R.map(r=>`<tr><td><b>${esc(sName(r.id))}</b></td><td class="num">${r.walk}</td><td class="num">${r.sold}</td><td><div style="display:flex;gap:8px;align-items:center"><b style="width:3em">${pct(r.sold,r.walk)}</b><div class="bar" style="flex:1"><i style="width:${r.walk?Math.round(r.sold*100/r.walk):0}%"></i></div></div></td><td class="num">${inr(r.sales)}</td><td class="num">${r.sold?inr(r.sales/r.sold):'–'}</td><td class="num">${r.lost}</td><td>${topR(r)}</td><td class="num">${r.ver} of ${r.sold}${r.nf?` <span class="badge b-bad">${r.nf} not found</span>`:''}</td><td class="num">${r.missed?`<span class="badge b-warn">${r.missed}</span>`:'0'}</td></tr>`).join('')||'<tr><td colspan="10" class="mut">No data for this period.</td></tr>'}
+  </tbody></table></div>
+  <p class="hint">“Matched to POS” counts sales whose bill number was found in the imported bills. “Missed taps” are POS bills by that person with no walk-in recorded.</p>
+  <div class="grid2" style="margin-top:8px">
+    <div class="card"><h3 style="margin-top:0">Why customers left without buying</h3><div class="bars">${Object.entries(reasons).sort((a,b)=>b[1]-a[1]).map(([r,n])=>`<div class="brow"><span>${esc(r)}</span><div class="bar"><i class="r" style="width:${n*100/maxR}%"></i></div><span class="num">${n}</span></div>`).join('')||'<p class="mut">No lost sales recorded.</p>'}</div></div>
+    <div class="card"><h3 style="margin-top:0">Walk-ins by hour <span class="mut" style="font-size:14px">(blue: walk-ins, teal: sold)</span></h3>
+      <div class="hours">${HR.map(h=>{const x=hours[h]||{w:0,s:0};return `<div title="${h}:00 · ${x.w} walk-ins, ${x.s} sold"><div class="w" style="height:${(x.w-x.s)*100/maxH}%"></div><div class="s" style="height:${x.s*100/maxH}%"></div></div>`}).join('')}</div>
+      <div class="hlab">${HR.map(h=>`<span>${h}</span>`).join('')}</div></div>
+  </div>
+  <div class="ctl" style="margin-top:16px"><button data-act="copycsv">Copy staff table as CSV</button></div>`;
+}
+
+function vSetup(){
+  if(!S.draft)S.draft=JSON.parse(JSON.stringify(S.cfg||{stores:[],staff:[],reasons:DEF_REASONS}));
+  const D=S.draft,stOpts=v=>D.stores.map(s=>`<option value="${esc(s.id)}"${s.id===v?' selected':''}>${esc(s.name||'Unnamed store')}</option>`).join('');
+  const hasSample=Object.values(S.days).some(d=>d&&d.sample);
+  return `<h2>Stores and staff</h2>
+  ${S.mode==='local'?'<div class="banner">Shared storage isn’t available in this view, so data is saved in this browser only.</div>':''}
+  <div class="grid2">
+   <div class="card"><h3 style="margin-top:0">Stores</h3>
+    ${D.stores.map((s,i)=>`<div class="srow2" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto"><input type="text" value="${esc(s.name)}" data-d="store" data-i="${i}" aria-label="Store name"><input type="password" inputmode="numeric" autocomplete="new-password" data-d="spin" data-i="${i}" aria-label="Store PIN" placeholder="${s.pin?'PIN set · change':'Set PIN'}"><button class="ghost sm" data-act="rm-store" data-i="${i}">Remove</button></div>`).join('')}
+    <button data-act="add-store">Add store</button></div>
+   <div class="card"><h3 style="margin-top:0">No-sale reasons</h3><label for="reasons">One per line. Staff pick one when a customer leaves without buying.</label>
+    <textarea id="reasons" data-d="reasons">${esc(D.reasons.join('\n'))}</textarea></div>
+  </div>
+  <div class="card" style="margin-top:16px"><h3 style="margin-top:0">Staff</h3>
+   <p class="mut" style="margin-top:0">The code is what your billing system prints for that person, so imported bills can be matched to them.</p>
+   ${D.staff.map((s,i)=>`<div class="srow"><input type="text" value="${esc(s.name)}" data-d="sname" data-i="${i}" aria-label="Staff name" placeholder="Name"><input type="text" value="${esc(s.code||'')}" data-d="scode" data-i="${i}" aria-label="POS code" placeholder="POS code"><select data-d="sstore" data-i="${i}" aria-label="Store">${stOpts(s.store)}</select><label class="chk"><input type="checkbox" data-d="sact" data-i="${i}"${s.active!==false?' checked':''}>Active</label><button class="ghost sm" data-act="rm-staff" data-i="${i}">Remove</button></div>`).join('')}
+   <button data-act="add-staff" ${D.stores.length?'':'disabled'}>Add staff</button></div>
+  <div class="card" style="margin-top:16px"><h3 style="margin-top:0">Store logins</h3>
+   <p class="mut" style="margin-top:0">Give each store its own PIN (beside the store name above) and set an admin PIN here. Every device then asks for a login. A device signed in with a store PIN sees only that store and cannot open Setup. The admin PIN sees all stores. Use 6 or more digits. Leave a field blank to keep the current PIN.</p>
+   <div class="form"><div><label for="apin">Admin PIN ${D.adminPin?'(set)':'(not set)'}</label><input id="apin" type="password" inputmode="numeric" autocomplete="new-password" data-d="apin" placeholder="${D.adminPin?'Change admin PIN':'Set admin PIN'}"></div>${D.adminPin?'<button class="ghost" data-act="nopins">Turn off logins</button>':''}</div></div>
+  <div class="ctl" style="margin-top:16px"><button class="pri" data-act="save-cfg">Save setup</button><button class="ghost" data-act="discard">Discard changes</button></div>
+  <h3>Sample data</h3>
+  <p class="mut">Sample walk-ins and bills fill the 7 days before today so you can try the reports. Removing them leaves your own records alone.</p>
+  <div class="ctl"><button class="ghost" data-act="sample">Load sample data</button>${hasSample?'<button class="warn" data-act="unsample">Remove sample data</button>':''}</div>`;
+}
+
+/* ---------- actions ---------- */
+function curW(id){return dayDoc(S.store,S.date).w[id]}
+function addWalk(staff,t,extra){
+  const id=uid();patch(S.store,S.date,{w:{[id]:{t,s:staff,o:'open',...(extra||{})}}});return id;
+}
+const A={
+  login:async()=>{
+    const sel=$('#lg-st').value,pin=$('#lg-pin').value.trim();if(!pin){toast('Enter the PIN');return}
+    const h=await pinHash(sel==='admin'?'admin':sel,pin);
+    const ok=sel==='admin'?h===S.cfg.adminPin:(S.cfg.stores.find(s=>s.id===sel)||{}).pin===h;
+    if(!ok){toast('Wrong PIN');$('#lg-pin').value='';return}
+    S.login=sel==='admin'?{role:'admin',h}:{role:'store',store:sel,h};LS.set('wit-login',S.login);
+    if(sel!=='admin'){S.store=sel;LS.set('wit-store',sel)}
+    document.activeElement.blur();location.hash='floor';render(true);
+  },
+  logout:()=>{S.login=null;try{localStorage.removeItem('wit-login')}catch(e){}S.draft=null;render(true)},
+  nopins:()=>{S.draft.adminPin='';S.draft.stores.forEach(s=>{delete s.pin;delete s.newpin});toast('Logins turn off when you save');render(true)},
+  'go-setup':()=>{location.hash='setup'},
+  'to-today':()=>{S.date=today();render(true)},
+  tap:el=>{
+    if(!canWrite())return;
+    const s=el.dataset.s,d=new Date(),dd=pd(S.date);
+    const t=S.date===today()?d.getTime():new Date(dd.getFullYear(),dd.getMonth(),dd.getDate(),d.getHours(),d.getMinutes()).getTime();
+    const st=S.store,dt=S.date,id=addWalk(s,t,S.date===today()?null:{late:true});
+    el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');
+    toast(`Walk-in logged for ${sName(s)} at ${hm(t)}`,'Undo',()=>patch(st,dt,{w:{[id]:{del:true}}}));
+  },
+  exp:el=>{S.exp={id:el.dataset.w,mode:el.dataset.m};render(true);const i=document.querySelector(`[data-row="${el.dataset.w}"] input`);if(i)i.focus()},
+  cancel:()=>{S.exp=null;render(true)},
+  'save-sold':el=>{
+    const id=el.dataset.w,row=el.closest('.row'),bn=row.querySelector('[data-f=bn]').value.trim();let a=num(row.querySelector('[data-f=ba]').value);
+    if(!bn){toast('Enter the bill number');return}
+    const d=dayDoc(S.store,S.date),k=bkey(bn);
+    const dup=Object.entries(d.w||{}).find(([wid,w])=>wid!==id&&w&&!w.del&&w.o==='sold'&&w.b&&bkey(w.b)===k);
+    if(dup){toast(`Bill ${bn} is already linked to ${sName(dup[1].s)}’s walk-in`);return}
+    if(!a&&d.b&&d.b[k])a=num(d.b[k].a);
+    S.exp=null;patch(S.store,S.date,{w:{[id]:{o:'sold',b:bn,a,ct:Date.now()}}});document.activeElement.blur();render(true);toast(`Sale saved: bill ${bn}`);
+  },
+  'save-lost':el=>{S.exp=null;patch(S.store,S.date,{w:{[el.dataset.w]:{o:'lost',r:el.dataset.r,ct:Date.now()}}})},
+  svc:el=>patch(S.store,S.date,{w:{[el.dataset.w]:{o:'x',ct:Date.now()}}}),
+  del:el=>{const id=el.dataset.w,st=S.store,dt=S.date;patch(st,dt,{w:{[id]:{del:true}}});toast('Walk-in removed','Undo',()=>patch(st,dt,{w:{[id]:{del:false}}}))},
+  reopen:el=>patch(S.store,S.date,{w:{[el.dataset.w]:{o:'open',b:'',a:0,r:''}}}),
+  delbill:el=>{const k=el.dataset.b,st=S.store,dt=S.date;patch(st,dt,{b:{[k]:{del:true}}});toast('Bill removed','Undo',()=>patch(st,dt,{b:{[k]:{del:false}}}))},
+  addmiss:el=>{
+    const b=dayDoc(S.store,S.date).b[el.dataset.b];if(!b)return;
+    const dd=pd(S.date),[h,m]=String(b.tm||'12:00').split(':').map(Number);
+    const t=new Date(dd.getFullYear(),dd.getMonth(),dd.getDate(),h||12,m||0).getTime();
+    addWalk(el.dataset.ps,t,{o:'sold',b:b.n,a:num(b.a),late:true});toast(`Missed walk-in added for ${sName(el.dataset.ps)}`);
+  },
+  fixbill:el=>{const id=el.dataset.w,v=el.closest('.row').querySelector('input').value.trim();if(!v)return;document.activeElement.blur();patch(S.store,S.date,{w:{[id]:{b:v}}})},
+  range:el=>{const k=el.dataset.k,t=today(),d=new Date();let f=t,to=t;
+    if(k==='yday'){f=to=addD(t,-1)}else if(k==='7d'){f=addD(t,-6)}else if(k==='mtd'){f=ymd(new Date(d.getFullYear(),d.getMonth(),1))}
+    else if(k==='lm'){f=ymd(new Date(d.getFullYear(),d.getMonth()-1,1));to=ymd(new Date(d.getFullYear(),d.getMonth(),0))}
+    S.range={from:f,to,k};render(true)},
+  copycsv:async()=>{
+    const which=S.rstore==='all'?'all':S.store,{R}=aggregate(S.range.from,S.range.to,which);
+    const q=v=>{const s=String(v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+    const L=[['Staff','Walk-ins','Sold','Conversion %','Sales','Avg bill','No sale','Matched to POS','Missed taps'].join(',')].concat(R.map(r=>[sName(r.id),r.walk,r.sold,r.walk?Math.round(r.sold*100/r.walk):0,Math.round(r.sales),r.sold?Math.round(r.sales/r.sold):0,r.lost,r.ver,r.missed].map(q).join(',')));
+    try{await navigator.clipboard.writeText(L.join('\n'));toast('Copied. Paste into Excel or Sheets.')}catch(e){toast('Copy was blocked by the browser')}
+  },
+  'add-store':()=>{S.draft.stores.push({id:'s'+uid(),name:''});render(true)},
+  'rm-store':el=>{const s=S.draft.stores[+el.dataset.i];if(S.draft.staff.some(x=>x.store===s.id)){toast('Move or remove this store’s staff first');return}S.draft.stores.splice(+el.dataset.i,1);render(true)},
+  'add-staff':()=>{S.draft.staff.push({id:'p'+uid(),name:'',code:'',store:S.store||S.draft.stores[0].id,active:true});render(true)},
+  'rm-staff':el=>{S.draft.staff.splice(+el.dataset.i,1);render(true)},
+  discard:()=>{S.draft=null;render(true)},
+  'save-cfg':async()=>{
+    const D=S.draft;D.stores=D.stores.filter(s=>s.name.trim());D.staff=D.staff.filter(s=>s.name.trim()&&D.stores.find(x=>x.id===s.store));
+    D.stores.forEach(s=>s.name=s.name.trim());D.staff.forEach(s=>{s.name=s.name.trim();s.code=(s.code||'').trim()});
+    if(!D.reasons.length)D.reasons=DEF_REASONS;
+    for(const s of D.stores){if(s.newpin){if(s.newpin.length<4){toast('A PIN needs at least 4 digits');return}s.pin=await pinHash(s.id,s.newpin)}delete s.newpin;if(!s.pin)delete s.pin}
+    if(D.newAdmin){if(D.newAdmin.length<4){toast('A PIN needs at least 4 digits');return}D.adminPin=await pinHash('admin',D.newAdmin)}delete D.newAdmin;
+    if(D.stores.some(s=>s.pin)&&!D.adminPin){toast('Set an admin PIN too, so store logins can’t open Setup');return}
+    if(D.adminPin&&(!S.login||S.login.role!=='admin'||S.login.h!==D.adminPin)){S.login={role:'admin',h:D.adminPin};LS.set('wit-login',S.login)}
+    try{await saveCfg(D);S.draft=null;toast('Setup saved');location.hash='floor'}catch(e){toast(errMsg(e))}
+  },
+  sample:async()=>{
+    if(S.mode==='db'&&!S.daysLoaded){toast('Still loading, try again in a moment');return}
+    let c=S.cfg;
+    if(!c||!c.stores.length){c={stores:[{id:'s1',name:'Main Street store'},{id:'s2',name:'City Mall store'}],
+      staff:[['Priya','P01','s1'],['Arjun','A02','s1'],['Meena','M03','s1'],['Karthik','K04','s1'],['Divya','D05','s2'],['Rahul','R06','s2'],['Sneha','S07','s2']].map(([n,cd,st],i)=>({id:'p'+(i+1),name:n,code:cd,store:st,active:true})),reasons:DEF_REASONS};
+      try{await saveCfg(c);S.cfg=norm(c);S.cfgLoaded=true}catch(e){toast(errMsg(e));return}}
+    toast('Adding sample data…');
+    try{for(const st of c.stores)for(let i=1;i<=7;i++){const date=addD(today(),-i),id=st.id+'_'+date;if(S.days[id]&&!S.days[id].sample)continue;
+      const doc=sampleDay(st.id,date,c);if(S.mode==='local'){S.days[id]=doc}else await db.doc('days/'+id).set(doc)}
+      if(S.mode==='local')LS.set('wit-days',S.days);
+      S.draft=null;S.range={from:addD(today(),-7),to:today(),k:''};toast('Sample data added: see Staff conversion');location.hash='report';render(true);
+    }catch(e){toast(errMsg(e))}
+  },
+  unsample:async()=>{try{for(const k of Object.keys(S.days))if(S.days[k]&&S.days[k].sample)await delDay(k);if(S.mode==='local')render(true);toast('Sample data removed')}catch(e){toast(errMsg(e))}}
+};
+function sampleDay(store,date,c){
+  const staff=c.staff.filter(s=>s.store===store);let seed=0;for(const ch of store+date)seed=(seed*31+ch.charCodeAt(0))>>>0;
+  const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
+  const rates=staff.map((s,i)=>0.22+((i*37)%30)/100),dd=pd(date),W={},B={},pre=store.toUpperCase()+date.slice(5).replace('-','');
+  const n=22+Math.floor(rnd()*20);let seq=1;
+  for(let i=0;i<n;i++){
+    const h=10+Math.min(11,Math.floor((rnd()+rnd()+rnd())/3*12)),m=Math.floor(rnd()*60),t=new Date(dd.getFullYear(),dd.getMonth(),dd.getDate(),h,m).getTime();
+    const si=Math.floor(rnd()*staff.length),s=staff[si],id='x'+t.toString(36)+i;
+    const r=rnd();let w;
+    if(r<0.05)w={t,s:s.id,o:'x'};
+    else if(rnd()<rates[si]){const bn=pre+'-'+pad(seq++),a=Math.round((1500+rnd()*rnd()*60000)/50)*50;w={t,s:s.id,o:'sold',b:bn,a};
+      if(rnd()<0.06)w.b=bn+'1';else B[bkey(bn)]={n:bn,a,s:rnd()<0.92?s.code:staff[(si+1)%staff.length].code,tm:pad(h)+':'+pad(Math.min(59,m+15))}}
+    else w={t,s:s.id,o:'lost',r:c.reasons[Math.floor(rnd()*Math.min(c.reasons.length,6))]};
+    W[id]=w;
+  }
+  const extra=1+Math.floor(rnd()*3);for(let i=0;i<extra;i++){const bn=pre+'-'+pad(seq++),s=staff[Math.floor(rnd()*staff.length)];B[bkey(bn)]={n:bn,a:Math.round((2000+rnd()*30000)/50)*50,s:s.code,tm:pad(12+Math.floor(rnd()*8))+':'+pad(Math.floor(rnd()*60))}}
+  return{store,date,sample:true,w:W,b:B};
+}
+
+document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el||el.tagName==='SELECT'||el.tagName==='INPUT')return;const f=A[el.dataset.act];if(f){e.preventDefault();f(el)}});
+document.addEventListener('change',e=>{
+  const el=e.target;
+  if(el.id==='store'){S.store=el.value;LS.set('wit-store',S.store);S.exp=null;render(true);return}
+  if(el.id==='date'){if(el.value){S.date=el.value>today()?today():el.value;subDays(S.date<firstOfPrevMonth()?S.date:firstOfPrevMonth())}S.exp=null;render(true);return}
+  const a=el.dataset.act,d=el.dataset.d;
+  if(a==='reassign'){patch(S.store,S.date,{w:{[el.dataset.w]:{s:el.value}}});el.blur();return}
+  if(a==='link'&&el.value){const b=dayDoc(S.store,S.date).b[el.dataset.b];if(b)patch(S.store,S.date,{w:{[el.value]:{o:'sold',b:b.n,a:num(b.a),r:''}}});el.blur();return}
+  if(a==='rfrom'||a==='rto'){const f=$('#r-from').value,t=$('#r-to').value;if(f&&t){S.range={from:f<=t?f:t,to:f<=t?t:f,k:''};el.blur();render(true)}return}
+  if(a==='rstore'){S.rstore=el.value;el.blur();render(true);return}
+  if(d==='sstore'){S.draft.staff[+el.dataset.i].store=el.value}
+  if(d==='sact'){S.draft.staff[+el.dataset.i].active=el.checked}
+});
+document.addEventListener('input',e=>{
+  const el=e.target,d=el.dataset.d;if(!d||!S.draft)return;const i=+el.dataset.i;
+  if(d==='store')S.draft.stores[i].name=el.value;
+  if(d==='sname')S.draft.staff[i].name=el.value;
+  if(d==='scode')S.draft.staff[i].code=el.value;
+  if(d==='spin')S.draft.stores[i].newpin=el.value.trim();
+  if(d==='apin')S.draft.newAdmin=el.value.trim();
+  if(d==='reasons')S.draft.reasons=el.value.split('\n').map(x=>x.trim()).filter(Boolean);
+});
+document.addEventListener('submit',e=>{
+  e.preventDefault();if(e.target.id==='f-login'){A.login();return}
+  if(!canWrite()){toast('Not connected yet');return}
+  if(e.target.id==='f-paste'){
+    const lines=$('#pastebox').value.split(/\r?\n/).map(l=>l.trim()).filter(Boolean),upd={};let n=0;
+    for(const l of lines){const c=l.split(/\t|,|;/).map(x=>x.trim());if(!c[0]||/bill|invoice/i.test(c[0])&&!/\d/.test(c[0]))continue;
+      upd[bkey(c[0])]={n:c[0],a:num(c[1]),s:c[2]||'',tm:(c[3]||'').slice(0,5),del:false};n++}
+    if(!n){toast('No bills found in the pasted text');return}
+    document.activeElement.blur();$('#pastebox').value='';patch(S.store,S.date,{b:upd}).then(()=>toast(`${n} bills imported for ${S.date}`));
+  }
+  if(e.target.id==='f-bill'){
+    const bn=$('#nb-n').value.trim();if(!bn)return;const sid=$('#nb-s').value,st=S.cfg.staff.find(x=>x.id===sid);
+    const rec={n:bn,a:num($('#nb-a').value),s:st?(st.code||st.name):'',tm:$('#nb-t').value||'',del:false};
+    document.activeElement.blur();patch(S.store,S.date,{b:{[bkey(bn)]:rec}}).then(()=>toast(`Bill ${bn} added`));
+  }
+});
+function route(){const v=(location.hash||'').slice(1);S.view=['floor','bills','report','setup'].includes(v)?v:'floor';if(S.view==='setup'&&S.cfg&&!isAdmin()){location.replace('#floor');return}if(S.view!=='setup')S.draft=null;S.exp=null;render(true)}
+window.addEventListener('hashchange',route);
+route();init();
+}
+</script>
+</body>
+</html>
