@@ -156,7 +156,8 @@ function loginOk(){const L=S.login;if(!secured())return true;if(!L)return false;
 const isAdmin=()=>!secured()||(loginOk()&&S.login.role==='admin');
 const lockStore=()=>secured()&&loginOk()&&S.login.role==='store'?S.login.store:null;
 /* Google Sheet web app URL: paste it into the meta tag "wit-api" in the head, or connect from Setup on one device. */
-const API=(LS.get('wit-api')||(document.querySelector('meta[name=wit-api]')||{}).content||'').trim();
+const GAS=!!(window.google&&google.script&&google.script.run);
+const API=GAS?'gas':(LS.get('wit-api')||(document.querySelector('meta[name=wit-api]')||{}).content||'').trim();
 let pollT=null,lastScope='',flushing=false,OB=LS.get('wit-outbox')||[];
 
 /* ---------- data ---------- */
@@ -164,9 +165,9 @@ function setSync(cls,txt){const p=$('#sync');p.className='pill '+cls;p.lastChild
 function subDays(){}
 async function api(action,body){
   const L=S.login,auth=L&&L.pin?{who:L.role==='admin'?'admin':L.store,pin:L.pin}:null;
-  const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...(body||{}),action,auth})});
-  if(!r.ok)throw{code:'unavailable'};
-  const j=await r.json();
+  const payload=JSON.stringify({...(body||{}),action,auth});let j;
+  if(GAS){j=JSON.parse(await new Promise((res,rej)=>google.script.run.withSuccessHandler(res).withFailureHandler(()=>rej({code:'unavailable'})).api(payload)))}
+  else{const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:payload});if(!r.ok)throw{code:'unavailable'};j=await r.json()}
   if(!j.ok){if(j.error==='auth'&&S.login&&S.login.ok){S.login=null;try{localStorage.removeItem('wit-login')}catch(e){}toast('Signed out: please sign in again');render(true)}throw{code:j.error}}
   return j;
 }
@@ -425,7 +426,7 @@ function vSetup(){
   const D=S.draft,stOpts=v=>D.stores.map(s=>`<option value="${esc(s.id)}"${s.id===v?' selected':''}>${esc(s.name||'Unnamed store')}</option>`).join('');
   const hasSample=S.mode==='sheet'||Object.values(S.days).some(d=>d&&d.sample);
   return `<h2>Stores and staff</h2>
-  ${S.mode==='local'?`<div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">Connect your Google Sheet</h3><p class="mut" style="margin-top:0">Not connected: data is saved in this browser only. Paste the web app URL from your Apps Script deployment (see the README) to share data across every store and device.</p><div class="form"><div style="grid-column:1/-1"><label for="apiurl">Web app URL</label><input id="apiurl" type="url" placeholder="https://script.google.com/macros/s/…/exec"></div><button class="pri" data-act="connect">Connect</button></div></div>`:`<p class="mut">Connected to your Google Sheet.${LS.get('wit-api')?' <button class="ghost sm" data-act="disconnect">Disconnect this device</button>':''}</p>`}
+  ${S.mode==='local'?`<div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">Connect your Google Sheet</h3><p class="mut" style="margin-top:0">Not connected: data is saved in this browser only. Paste the web app URL from your Apps Script deployment (see the README) to share data across every store and device.</p><div class="form"><div style="grid-column:1/-1"><label for="apiurl">Web app URL</label><input id="apiurl" type="url" placeholder="https://script.google.com/macros/s/…/exec"></div><button class="pri" data-act="connect">Connect</button></div></div>`:`<p class="mut">Connected to your Google Sheet.${!GAS&&LS.get('wit-api')?' <button class="ghost sm" data-act="disconnect">Disconnect this device</button>':''}</p>`}
   <div class="grid2">
    <div class="card"><h3 style="margin-top:0">Stores</h3>
     ${D.stores.map((s,i)=>`<div class="srow2" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto"><input type="text" value="${esc(s.name)}" data-d="store" data-i="${i}" aria-label="Store name"><input type="password" inputmode="numeric" autocomplete="new-password" data-d="spin" data-i="${i}" aria-label="Store PIN" placeholder="${s.pin||s.hasPin?'PIN set · change':'Set PIN'}"><button class="ghost sm" data-act="rm-store" data-i="${i}">Remove</button></div>`).join('')}
@@ -452,7 +453,7 @@ function addWalk(staff,t,extra){
   const id=uid();patch(S.store,S.date,{w:{[id]:{t,s:staff,o:'open',...(extra||{})}}});return id;
 }
 const A={
-  connect:()=>{const u=$('#apiurl').value.trim();if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u)){toast('That doesn’t look like an Apps Script web app URL ending in /exec');return}LS.set('wit-api',u);location.reload()},
+  connect:()=>{const u=$('#apiurl').value.trim();if(!/^https:\/\/script\.google\.com\/(a\/macros\/[A-Za-z0-9.-]+|macros)\/s\/[A-Za-z0-9_-]+\/exec$/.test(u)){toast('That doesn’t look like an Apps Script web app URL ending in /exec');return}LS.set('wit-api',u);location.reload()},
   disconnect:()=>{try{localStorage.removeItem('wit-api')}catch(e){}location.reload()},
   login:async()=>{
     const sel=$('#lg-st').value,pin=$('#lg-pin').value.trim();if(!pin){toast('Enter the PIN');return}

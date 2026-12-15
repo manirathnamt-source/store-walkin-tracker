@@ -1,16 +1,30 @@
 /**
  * Store walk-in tracker: Google Sheets backend (free, runs on your Google account).
  *
- * Setup: open a new Google Sheet > Extensions > Apps Script, replace everything with this
- * file, Save, then Deploy > New deployment > Web app, "Execute as: Me",
- * "Who has access: Anyone". Copy the web app URL into the tracker. See README.md.
+ * Setup: open a new Google Sheet > Extensions > Apps Script. Paste this file into Code.gs,
+ * add an HTML file named "Index" holding index.html, Save, then Deploy > New deployment >
+ * Web app, "Execute as: Me". "Who has access" can be your organization only: the web app
+ * URL then opens the tracker behind your Google sign-in. See README.md.
  *
  * Tabs it creates: Walkins, Bills, Config, Logins (hidden; holds the PINs).
  */
 var W_COLS = ['id','store','date','time_ms','time','staff_id','staff_name','outcome','bill_no','amount','reason','added_later','deleted','sample','updated'];
 var B_COLS = ['key','store','date','bill_no','amount','pos_staff','bill_time','deleted','sample','updated'];
 
-function doGet() { return out_({ ok: true, app: 'walk-in tracker', version: 1 }); }
+function doGet(e) {
+  if (e && e.parameter && e.parameter.ping) return out_({ ok: true, app: 'walk-in tracker', version: 2 });
+  return HtmlService.createHtmlOutputFromFile('Index')
+    .setTitle('Store walk-in tracker')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+/** Called from the page with google.script.run when the page is served by this script. */
+function api(body) {
+  var req;
+  try { req = JSON.parse(body); } catch (x) { return JSON.stringify({ ok: false, error: 'bad_request' }); }
+  try { return JSON.stringify(handle_(req)); }
+  catch (x) { return JSON.stringify({ ok: false, error: String(x && x.message || x) }); }
+}
 
 function doPost(e) {
   var req;

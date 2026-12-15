@@ -7,28 +7,36 @@ A free, one-page web app for retail stores. It works on phones, tablets and desk
 - **Staff conversion**: walk-ins, sales, conversion %, average bill, lost-sale reasons and walk-ins by hour, for each staff member and store. Copies as CSV for Excel.
 - **Store logins**: each store signs in with its own PIN and sees only its own data. The admin PIN sees all stores and opens Setup. PINs are checked by the Google Sheet script, not in the page.
 
-Data is saved in a **Google Sheet you own**, through a free Google Apps Script. No paid services are used.
+Data is saved in a **Google Sheet you own**, and the page is served by a free Google Apps Script in your company Google account. No paid services are used.
 
 ## One-time setup (about 10 minutes)
 
-1. **Create the sheet.** Go to [sheets.new](https://sheets.new) and name it something like *Walk-in tracker data*.
-2. **Add the script.** In the sheet, open **Extensions → Apps Script**. Delete what's there, paste the whole of [`apps-script/Code.gs`](apps-script/Code.gs), and click **Save**.
-3. **Set the time zone.** In Apps Script, open **Project Settings** (gear icon) and set the time zone to your stores' zone (for example *(GMT+05:30) India Standard Time*).
-4. **Deploy it.** Click **Deploy → New deployment**. Choose the type **Web app** and set:
-   - *Execute as*: **Me**
-   - *Who has access*: **Anyone**
+The tracker runs as a Google Apps Script web app inside your company Google account. Only people signed in with a company Google account can open it, and each store then signs in with its own PIN.
 
-   Click **Deploy**, then allow the permissions Google asks for. The script only touches this one sheet. Google may warn that the app isn't verified: click **Advanced → Go to (project name)**, because it's your own script.
-5. **Copy the Web app URL.** It looks like `https://script.google.com/macros/s/…/exec`.
-6. **Connect the tracker.** Either:
-   - put the URL in `index.html` at `<meta name="wit-api" content="">` and commit, so every device connects automatically (recommended), or
-   - open the tracker, go to **Setup → Connect your Google Sheet**, and paste it there. This connects that one device only.
+1. **Create the sheet.** Go to [sheets.new](https://sheets.new) and name it something like *Walk-in tracker data*.
+2. **Add the script.** In the sheet, open **Extensions → Apps Script**. Replace everything in `Code.gs` with [`apps-script/Code.gs`](apps-script/Code.gs) from this repo.
+3. **Add the page.** In Apps Script, click **+** next to *Files*, then **HTML**, and name it exactly **Index**. Replace its contents with the whole of [`index.html`](index.html). Click **Save**.
+4. **Set the time zone.** Open **Project Settings** (gear icon) and set the time zone to your stores' zone (for example *(GMT+05:30) India Standard Time*).
+5. **Deploy.** Click **Deploy → New deployment** (or **Manage deployments → Edit** if you already deployed). Choose **Web app** and set:
+   - *Execute as*: **Me**
+   - *Who has access*: **Anyone within your organization**
+
+   Choose **New version**, click **Deploy**, and allow the permissions.
+6. **Open the web app URL** (ending in `/exec`). That is the tracker. Bookmark it, or add it to the home screen, on each store's phone or tablet.
 7. **Set up stores, staff and PINs.** Open **Setup** in the tracker:
    - add your stores and staff, with each person's code from the billing system
    - give each store a PIN and set an admin PIN
    - click **Save**
 
    From then on, each device asks for a store login.
+
+## Updating after a change
+
+When `index.html` or `apps-script/Code.gs` changes on GitHub:
+1. Paste the new contents into the **Index** and **Code.gs** files in Apps Script.
+2. Click **Deploy → Manage deployments → Edit → Version: New version → Deploy**. The URL stays the same.
+
+The GitHub Pages copy is only a demo. It has no shared storage and keeps data in the browser.
 
 ## Day-to-day use
 
@@ -41,5 +49,4 @@ Data is saved in a **Google Sheet you own**, through a free Google Apps Script. 
 
 - **Offline:** if the internet drops, taps are kept on the device and sent automatically when it's back. The status pill shows how many are waiting.
 - **Your data:** the *Walkins* and *Bills* tabs can be read, filtered and downloaded like any sheet. The *Logins* tab is hidden and holds the PINs, so don't share the sheet with staff.
-- **Changing the script:** after editing `Code.gs`, use **Deploy → Manage deployments → Edit → New version**, so the URL stays the same.
 - **Free limits:** Google's free Apps Script quotas are far above what a few stores need. After a year or more of heavy use the sheet gets slow. Copy old rows to an archive sheet once a year to keep it quick.
