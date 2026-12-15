@@ -1,0 +1,189 @@
+/**
+ * Store walk-in tracker: Google Sheets backend (free, runs on your Google account).
+ *
+ * Setup: open a new Google Sheet > Extensions > Apps Script, replace everything with this
+ * file, Save, then Deploy > New deployment > Web app, "Execute as: Me",
+ * "Who has access: Anyone". Copy the web app URL into the tracker. See README.md.
+ *
+ * Tabs it creates: Walkins, Bills, Config, Logins (hidden; holds the PINs).
+ */
+var W_COLS = ['id','store','date','time_ms','time','staff_id','staff_name','outcome','bill_no','amount','reason','added_later','deleted','sample','updated'];
+var B_COLS = ['key','store','date','bill_no','amount','pos_staff','bill_time','deleted','sample','updated'];
+
+function doGet() { return out_({ ok: true, app: 'walk-in tracker', version: 1 }); }
+
+function doPost(e) {
+  var req;
+  try { req = JSON.parse(e.postData.contents); } catch (x) { return out_({ ok: false, error: 'bad_request' }); }
+  try { return out_(handle_(req)); }
+  catch (x) { return out_({ ok: false, error: String(x && x.message || x) }); }
+}
+
+function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function book_() { return SpreadsheetApp.getActiveSpreadsheet(); }
+function tz_() { return Session.getScriptTimeZone() || 'Asia/Kolkata'; }
+
+function sheet_(name, cols, textCols) {
+  var b = book_(), s = b.getSheetByName(name);
+  if (!s) {
+    s = b.insertSheet(name);
+    if (cols) {
+      s.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
+      s.setFrozenRows(1);
+      (textCols || []).forEach(function (c) { s.getRange(1, cols.indexOf(c) + 1, s.getMaxRows(), 1).setNumberFormat('@'); });
+    }
+    if (name === 'Logins') s.hideSheet();
+  }
+  return s;
+}
+function wSheet_() { return sheet_('Walkins', W_COLS, ['id','store','date','time','staff_id','bill_no']); }
+function bSheet_() { return sheet_('Bills', B_COLS, ['key','store','date','bill_no','pos_staff','bill_time']); }
+
+function rows_(s) {
+  var n = s.getLastRow();
+  if (n < 2) return [];
+  return s.getRange(2, 1, n - 1, s.getLastColumn()).getValues();
+}
+function d_(v) { return v instanceof Date ? Utilities.formatDate(v, tz_(), 'yyyy-MM-dd') : String(v); }
+function t_(v) { return v instanceof Date ? Utilities.formatDate(v, tz_(), 'HH:mm') : String(v); }
+
+/* ---------- config and logins ---------- */
+function config_() {
+  var s = sheet_('Config', null), v = s.getRange(1, 1).getValue();
+  try { return v ? JSON.parse(v) : { stores: [], staff: [], reasons: [] }; } catch (x) { return { stores: [], staff: [], reasons: [] }; }
+}
+function pins_() {
+  var m = {};
+  rows_(sheet_('Logins', ['who', 'pin'], ['who', 'pin'])).forEach(function (r) { if (r[0] !== '' && r[1] !== '') m[String(r[0])] = String(r[1]); });
+  return m;
+}
+function publicConfig_() {
+  var c = config_(), p = pins_();
+  return {
+    stores: (c.stores || []).map(function (s) { return { id: s.id, name: s.name, hasPin: !!p[s.id] }; }),
+    staff: c.staff || [], reasons: c.reasons || [], secured: !!p.admin
+  };
+}
+function who_(req) {
+  var p = pins_();
+  if (!p.admin) return { role: 'admin', open: true };   // first run: no admin PIN yet
+  var a = req.auth || {}, k = 'fail_' + a.who, cache = CacheService.getScriptCache();
+  if (Number(cache.get(k) || 0) >= 10) throw new Error('locked');   // 10 wrong PINs: 15 minute lock
+  var ok = a.pin && p[a.who] && p[a.who] === String(a.pin);
+  if (!ok) { if (a.pin) cache.put(k, String(Number(cache.get(k) || 0) + 1), 900); return null; }
+  return a.who === 'admin' ? { role: 'admin' } : { role: 'store', store: a.who };
+}
+
+/* ---------- requests ---------- */
+function handle_(req) {
+  if (req.action === 'config') return { ok: true, config: publicConfig_() };
+  var w = who_(req);
+  if (!w) return { ok: false, error: 'auth' };
+  if (req.action === 'login') return { ok: true, role: w.role, store: w.store || null, config: publicConfig_() };
+  if (req.action === 'days') return { ok: true, days: days_(req, w) };
+  if (req.action === 'patch') { allowed_(w, req.store); return locked_(function () { patch_(req.store, req.date, req.obj || {}, false); return { ok: true }; }); }
+  if (w.role !== 'admin') return { ok: false, error: 'admin_only' };
+  if (req.action === 'bulk') return locked_(function () { (req.items || []).forEach(function (i) { patch_(i.store, i.date, i.obj || {}, !!i.sample); }); return { ok: true }; });
+  if (req.action === 'saveConfig') return locked_(function () { saveConfig_(req); return { ok: true, config: publicConfig_() }; });
+  if (req.action === 'unsample') return locked_(function () { unsample_(); return { ok: true }; });
+  return { ok: false, error: 'unknown_action' };
+}
+function allowed_(w, store) { if (w.role === 'store' && w.store !== store) throw new Error('wrong_store'); }
+function locked_(fn) {
+  var l = LockService.getScriptLock();
+  l.waitLock(20000);
+  try { return fn(); } finally { l.releaseLock(); }
+}
+
+function days_(req, w) {
+  var from = String(req.from || ''), to = String(req.to || '9999'), store = w.role === 'store' ? w.store : (req.store || 'all');
+  var m = {};
+  function doc(st, dt) { var k = st + '_' + dt; return m[k] || (m[k] = { store: st, date: dt, w: {}, b: {} }); }
+  function keep(st, dt) { return dt >= from && dt <= to && (store === 'all' || st === store); }
+  rows_(wSheet_()).forEach(function (r) {
+    var st = String(r[1]), dt = d_(r[2]);
+    if (!keep(st, dt) || r[12] === true) return;
+    var d = doc(st, dt);
+    d.w[String(r[0])] = { t: Number(r[3]), s: String(r[5] || '-'), o: String(r[7] || 'open'), b: String(r[8] || ''), a: Number(r[9]) || 0, r: String(r[10] || ''), late: r[11] === true };
+    if (r[13] === true) d.sample = true;
+  });
+  rows_(bSheet_()).forEach(function (r) {
+    var st = String(r[1]), dt = d_(r[2]);
+    if (!keep(st, dt) || r[7] === true) return;
+    var d = doc(st, dt);
+    d.b[String(r[0])] = { n: String(r[3]), a: Number(r[4]) || 0, s: String(r[5] || ''), tm: t_(r[6]) };
+    if (r[8] === true) d.sample = true;
+  });
+  return m;
+}
+
+function staffNames_() { var m = {}; (config_().staff || []).forEach(function (s) { m[s.id] = s.name; }); return m; }
+function index_(s, keyFn) { var m = {}; rows_(s).forEach(function (r, i) { m[keyFn(r)] = i + 2; }); return m; }
+
+function patch_(store, date, obj, sample) {
+  if (!store || !/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new Error('bad_day');
+  var now = new Date(), names = staffNames_();
+  if (obj.w) {
+    var ws = wSheet_(), wi = index_(ws, function (r) { return String(r[0]); }), add = [];
+    Object.keys(obj.w).forEach(function (id) {
+      var f = obj.w[id], row = wi[id], cur;
+      if (row) cur = ws.getRange(row, 1, 1, W_COLS.length).getValues()[0];
+      else cur = [id, store, date, '', '', '-', '', 'open', '', 0, '', false, false, !!sample, ''];
+      if (row && String(cur[1]) !== store) return;            // a walk-in never moves store
+      if ('t' in f) { cur[3] = Number(f.t); cur[4] = Utilities.formatDate(new Date(Number(f.t)), tz_(), 'HH:mm'); }
+      if ('s' in f) { cur[5] = String(f.s || '-'); cur[6] = f.s === '-' ? 'Unassigned' : (names[f.s] || ''); }
+      if ('o' in f) cur[7] = String(f.o);
+      if ('b' in f) cur[8] = String(f.b || '');
+      if ('a' in f) cur[9] = Number(f.a) || 0;
+      if ('r' in f) cur[10] = String(f.r || '');
+      if ('late' in f) cur[11] = !!f.late;
+      if ('del' in f) cur[12] = !!f.del;
+      cur[14] = now;
+      if (row) ws.getRange(row, 1, 1, W_COLS.length).setValues([cur]); else add.push(cur);
+    });
+    if (add.length) ws.getRange(ws.getLastRow() + 1, 1, add.length, W_COLS.length).setValues(add);
+  }
+  if (obj.b) {
+    var bs = bSheet_(), bi = index_(bs, function (r) { return r[1] + '|' + d_(r[2]) + '|' + r[0]; }), addb = [];
+    Object.keys(obj.b).forEach(function (k) {
+      var f = obj.b[k], row = bi[store + '|' + date + '|' + k], cur;
+      if (row) cur = bs.getRange(row, 1, 1, B_COLS.length).getValues()[0];
+      else cur = [k, store, date, '', 0, '', '', false, !!sample, ''];
+      if ('n' in f) cur[3] = String(f.n);
+      if ('a' in f) cur[4] = Number(f.a) || 0;
+      if ('s' in f) cur[5] = String(f.s || '');
+      if ('tm' in f) cur[6] = String(f.tm || '');
+      if ('del' in f) cur[7] = !!f.del;
+      cur[9] = now;
+      if (row) bs.getRange(row, 1, 1, B_COLS.length).setValues([cur]); else addb.push(cur);
+    });
+    if (addb.length) bs.getRange(bs.getLastRow() + 1, 1, addb.length, B_COLS.length).setValues(addb);
+  }
+}
+
+function saveConfig_(req) {
+  var c = req.config || {};
+  var clean = {
+    stores: (c.stores || []).map(function (s) { return { id: String(s.id), name: String(s.name) }; }),
+    staff: (c.staff || []).map(function (s) { return { id: String(s.id), name: String(s.name), code: String(s.code || ''), store: String(s.store), active: s.active !== false }; }),
+    reasons: (c.reasons || []).map(String)
+  };
+  sheet_('Config', null).getRange(1, 1).setValue(JSON.stringify(clean));
+  var p = pins_(), ls = sheet_('Logins', ['who', 'pin'], ['who', 'pin']);
+  if (req.clearPins) p = {};
+  Object.keys(req.pins || {}).forEach(function (k) { if (req.pins[k]) p[k] = String(req.pins[k]); });
+  if (req.adminPin) p.admin = String(req.adminPin);
+  var ids = {}; clean.stores.forEach(function (s) { ids[s.id] = 1; });
+  var rows = Object.keys(p).filter(function (k) { return k === 'admin' || ids[k]; }).map(function (k) { return [k, p[k]]; });
+  if (ls.getLastRow() > 1) ls.getRange(2, 1, ls.getLastRow() - 1, 2).clearContent();
+  if (rows.length) ls.getRange(2, 1, rows.length, 2).setValues(rows);
+}
+
+function unsample_() {
+  [[wSheet_(), 13], [bSheet_(), 8]].forEach(function (x) {
+    var s = x[0], col = x[1], all = rows_(s), keep = all.filter(function (r) { return r[col] !== true; });
+    if (keep.length === all.length) return;
+    s.getRange(2, 1, all.length, s.getLastColumn()).clearContent();
+    if (keep.length) s.getRange(2, 1, keep.length, keep[0].length).setValues(keep);
+  });
+}

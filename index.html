@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="wit-api" content="">
 <title>Store walk-in tracker</title>
 <meta name="claude:search" content="A store floor tool where staff tap their own tile to log each customer walk-in, then mark it sold with the bill number, no sale with a reason, or service only. Bills from the billing system are pasted in and matched to walk-ins, flagging missed taps and bills that do not match. A report shows walk-ins, conversion rate, sales and lost-sale reasons for each staff member and store. Each store signs in with its own PIN, and an admin PIN opens setup and all-store reports. Also called a footfall counter, retail conversion tracker or sales floor log.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -150,70 +151,78 @@ const S={cfg:null,cfgLoaded:false,days:{},daysLoaded:false,mode:'loading',view:'
   range:{from:addD(today(),-6),to:today(),k:'7d'},rstore:'cur',login:LS.get('wit-login')};
 async function sha(t){try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch(e){let h=2166136261;for(const c of t){h^=c.charCodeAt(0);h=Math.imul(h,16777619)>>>0}return 'f'+h.toString(16)}}
 const pinHash=(scope,pin)=>sha('wit:'+scope+':'+pin);
-const secured=()=>!!(S.cfg&&S.cfg.adminPin);
-function loginOk(){const L=S.login;if(!secured())return true;if(!L)return false;if(L.role==='admin')return L.h===S.cfg.adminPin;const st=S.cfg.stores.find(x=>x.id===L.store);return !!(st&&st.pin&&st.pin===L.h)}
+const secured=()=>S.mode==='sheet'?!!(S.cfg&&S.cfg.secured):!!(S.cfg&&S.cfg.adminPin);
+function loginOk(){const L=S.login;if(!secured())return true;if(!L)return false;if(S.mode==='sheet')return !!(L.ok&&(L.role==='admin'||S.cfg.stores.some(s=>s.id===L.store)));if(L.role==='admin')return L.h===S.cfg.adminPin;const st=S.cfg.stores.find(x=>x.id===L.store);return !!(st&&st.pin&&st.pin===L.h)}
 const isAdmin=()=>!secured()||(loginOk()&&S.login.role==='admin');
 const lockStore=()=>secured()&&loginOk()&&S.login.role==='store'?S.login.store:null;
-let db=null,unsubDays=null,cut=null;
+/* Google Sheet web app URL: paste it into the meta tag "wit-api" in the head, or connect from Setup on one device. */
+const API=(LS.get('wit-api')||(document.querySelector('meta[name=wit-api]')||{}).content||'').trim();
+let pollT=null,lastScope='',flushing=false,OB=LS.get('wit-outbox')||[];
 
 /* ---------- data ---------- */
 function setSync(cls,txt){const p=$('#sync');p.className='pill '+cls;p.lastChild.textContent=txt}
+function subDays(){}
+async function api(action,body){
+  const L=S.login,auth=L&&L.pin?{who:L.role==='admin'?'admin':L.store,pin:L.pin}:null;
+  const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...(body||{}),action,auth})});
+  if(!r.ok)throw{code:'unavailable'};
+  const j=await r.json();
+  if(!j.ok){if(j.error==='auth'&&S.login&&S.login.ok){S.login=null;try{localStorage.removeItem('wit-login')}catch(e){}toast('Signed out: please sign in again');render(true)}throw{code:j.error}}
+  return j;
+}
 async function init(){
-  if(!(window.claude&&claude.use)){goLocal();return}
-  const t=setTimeout(()=>{if(S.mode==='loading')setSync('','Still connecting…')},10000);
-  try{db=await claude.use('db')}catch(e){db=null}
-  clearTimeout(t);
-  if(!db){goLocal();return}
-  S.mode='db';setSync('','Loading data…');
-  const lt=setTimeout(()=>{if(!S.cfgLoaded)setSync('bad','Can’t reach shared data yet')},10000);
-  db.doc('config/main').onSnapshot(s=>{
-    if(s.exists){S.cfg=norm(s.data());S.cfgLoaded=true}
-    else if(!s.metadata.fromCache){S.cfg=null;S.cfgLoaded=true}
-    if(S.cfgLoaded){clearTimeout(lt);setSync('ok','Shared · live')}
-    render();
-  },e=>{clearTimeout(lt);S.cfgLoaded=true;setSync('bad','Data unavailable');render()});
-  subDays(firstOfPrevMonth());
+  if(!API){goLocal();return}
+  S.mode='sheet';setSync('','Connecting…');
+  try{const j=await api('config');S.cfg=norm(j.config);S.cfgLoaded=true;setSync('ok','Google Sheet connected')}
+  catch(e){S.cfgLoaded=false;setSync('bad','Can’t reach the Google Sheet · retrying');$('#main').innerHTML='<div class="empty"><h2 style="margin-top:0">Can’t reach the Google Sheet</h2><p class="mut">Check the internet connection. The page retries every 30 seconds.</p></div>';setTimeout(init,30000);return}
+  if(S.login&&S.login.ok&&S.cfg.secured){try{const j=await api('login');S.cfg=norm(j.config)}catch(e){}}
+  render(true);flush();clearInterval(pollT);pollT=setInterval(()=>{if(!document.hidden){flush();pull()}},20000);
 }
-function subDays(c){
-  if(S.mode!=='db'){return}
-  if(cut&&c>=cut)return;
-  cut=c;if(unsubDays)unsubDays();
-  unsubDays=db.collection('days').where('date','>=',c).onSnapshot(q=>{
-    const m={};q.docs.forEach(d=>{m[d.id]=d.data()});S.days=m;
-    if(!q.metadata.fromCache)S.daysLoaded=true;render();
-  },e=>{S.daysLoaded=true;setSync('bad','Data unavailable');render()});
+function scope(){
+  if(S.view==='report')return{from:S.range.from,to:S.range.to,store:S.rstore==='all'&&isAdmin()?'all':S.store};
+  return{from:S.date,to:S.date,store:S.store};
 }
+function applyOutbox(){for(const it of OB){const id=it.store+'_'+it.date;S.days[id]=merge(S.days[id]?{...S.days[id]}:{store:it.store,date:it.date,w:{},b:{}},it.obj)}}
+async function pull(){
+  if(S.mode!=='sheet'||!S.cfg||!S.store||(secured()&&!loginOk()))return;
+  const sc=scope();
+  try{const j=await api('days',sc);
+    for(const k in S.days){const d=S.days[k];if(d.date>=sc.from&&d.date<=sc.to&&(sc.store==='all'||d.store===sc.store))delete S.days[k]}
+    Object.assign(S.days,j.days||{});applyOutbox();S.daysLoaded=true;
+    if(!OB.length)setSync('ok','Synced '+hm(Date.now()));render();
+  }catch(e){if(e.code!=='auth')setSync('bad','Offline · retrying')}
+}
+async function flush(){
+  if(flushing||!OB.length||S.mode!=='sheet')return;flushing=true;
+  try{while(OB.length){await api('patch',OB[0]);OB.shift();LS.set('wit-outbox',OB)}setSync('ok','Synced '+hm(Date.now()));pull()}
+  catch(e){if(['wrong_store','bad_day','admin_only'].includes(e.code)){OB.shift();LS.set('wit-outbox',OB);toast('A change was refused by the sheet and dropped')}
+    else setSync('bad',OB.length+' unsaved · will retry')}
+  finally{flushing=false}
+}
+setInterval(flush,15000);
 function goLocal(){
   S.mode='local';S.cfg=LS.get('wit-cfg');S.cfg=S.cfg?norm(S.cfg):null;S.days=LS.get('wit-days')||{};
-  S.cfgLoaded=S.daysLoaded=true;setSync('','Saved on this device only');render();
+  S.cfgLoaded=S.daysLoaded=true;setSync('','Not connected · this device only');render();
 }
-function norm(c){return{adminPin:c.adminPin||'',stores:Array.isArray(c.stores)?c.stores:[],staff:Array.isArray(c.staff)?c.staff:[],reasons:Array.isArray(c.reasons)&&c.reasons.length?c.reasons:DEF_REASONS}}
+function norm(c){return{adminPin:c.adminPin||'',secured:!!c.secured,stores:Array.isArray(c.stores)?c.stores:[],staff:Array.isArray(c.staff)?c.staff:[],reasons:Array.isArray(c.reasons)&&c.reasons.length?c.reasons:DEF_REASONS}}
 function errMsg(e){
-  if(e&&e.code==='quota_exceeded')return 'Storage is full: remove sample or old data in Setup.';
-  if(e&&e.code==='invalid_argument'){S.readonly=true;return 'You have view-only access, so this was not saved.'}
-  return 'Not saved, please try again.';
+  const c=e&&e.code;
+  if(c==='admin_only')return 'Only the admin can do that.';
+  if(c==='locked')return 'Too many wrong PINs. Try again in 15 minutes.';
+  if(c==='auth')return 'Please sign in again.';
+  return 'Couldn’t reach the Google Sheet. Try again.';
 }
-const chains={};
 function patch(store,date,obj){
   const id=store+'_'+date;
-  if(S.mode==='local'){S.days[id]=merge(S.days[id]||{store,date,w:{},b:{}},obj);LS.set('wit-days',S.days);render();return Promise.resolve()}
-  if(S.mode!=='db')return Promise.reject({code:'unavailable'});
-  const ref=db.doc('days/'+id);
-  const run=async()=>{
-    try{await ref.update(obj)}
-    catch(e){if(e&&e.code==='invalid_argument'){const s=await ref.get();if(s.exists)await ref.update(obj);else await ref.set(merge({store,date,w:{},b:{}},obj))}else throw e}
-  };
-  const p=(chains[id]||Promise.resolve()).catch(()=>{}).then(run);
-  chains[id]=p;p.catch(e=>toast(errMsg(e)));return p;
+  S.days[id]=merge(S.days[id]?{...S.days[id]}:{store,date,w:{},b:{}},obj);
+  if(S.mode==='local'){LS.set('wit-days',S.days);render();return Promise.resolve()}
+  OB.push({store,date,obj});LS.set('wit-outbox',OB);render();flush();return Promise.resolve();
 }
-async function saveCfg(c){
+async function saveCfg(c,extra){
   if(S.mode==='local'){S.cfg=norm(c);LS.set('wit-cfg',S.cfg);render();return}
-  await db.doc('config/main').set(c);
+  const j=await api('saveConfig',{config:c,...(extra||{})});S.cfg=norm(j.config);
 }
-async function delDay(id){
-  if(S.mode==='local'){delete S.days[id];LS.set('wit-days',S.days);return}
-  await db.doc('days/'+id).delete();
-}
+async function delDay(id){delete S.days[id];if(S.mode==='local')LS.set('wit-days',S.days)}
 
 /* ---------- helpers ---------- */
 const stores=()=>S.cfg?S.cfg.stores:[];
@@ -235,7 +244,7 @@ function dayInfo(d){
   B.forEach(b=>{b.w=by[b.k]||null});
   return{W,B,pos};
 }
-const canWrite=()=>!S.readonly&&(S.mode==='local'||(S.mode==='db'&&S.cfgLoaded));
+const canWrite=()=>!S.readonly&&S.mode!=='loading'&&S.cfgLoaded;
 
 /* ---------- toast ---------- */
 let tt=null,tfn=null;
@@ -261,6 +270,7 @@ function render(force){
   if(!force&&ae&&m.contains(ae)&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)){S.dirty=true;return}
   if(!force&&S.view==='setup'&&S.draft)return;
   S.dirty=false;
+  if(S.mode==='sheet'&&S.cfg){const k=JSON.stringify(scope())+(S.login&&S.login.ok?1:0);if(k!==lastScope){lastScope=k;pull()}}
   if(!S.cfgLoaded){m.innerHTML='<p class="hint" style="margin-top:24px">Loading stores and staff…</p>';return}
   if(secured()&&!loginOk()){m.innerHTML=vLogin();return}
   if(S.view==='setup'&&!isAdmin()){location.hash='floor';return}
@@ -271,7 +281,7 @@ function render(force){
 $('#main').addEventListener('focusout',()=>setTimeout(()=>{if(S.dirty&&!$('#main').contains(document.activeElement))render()},50));
 
 function vLogin(){
-  const L=stores().filter(s=>s.pin);
+  const L=stores().filter(s=>s.pin||s.hasPin);
   return `<form class="login" id="f-login"><h2 style="margin-top:0">Sign in to your store</h2>
   <div><label for="lg-st">Store</label><select id="lg-st">${L.map(s=>`<option value="${esc(s.id)}"${s.id===S.store?' selected':''}>${esc(s.name)}</option>`).join('')}<option value="admin">Admin (all stores)</option></select></div>
   <div><label for="lg-pin">PIN</label><input id="lg-pin" type="password" inputmode="numeric" autocomplete="current-password"></div>
@@ -413,12 +423,12 @@ function vReport(){
 function vSetup(){
   if(!S.draft)S.draft=JSON.parse(JSON.stringify(S.cfg||{stores:[],staff:[],reasons:DEF_REASONS}));
   const D=S.draft,stOpts=v=>D.stores.map(s=>`<option value="${esc(s.id)}"${s.id===v?' selected':''}>${esc(s.name||'Unnamed store')}</option>`).join('');
-  const hasSample=Object.values(S.days).some(d=>d&&d.sample);
+  const hasSample=S.mode==='sheet'||Object.values(S.days).some(d=>d&&d.sample);
   return `<h2>Stores and staff</h2>
-  ${S.mode==='local'?'<div class="banner">Shared storage isn’t available in this view, so data is saved in this browser only.</div>':''}
+  ${S.mode==='local'?`<div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">Connect your Google Sheet</h3><p class="mut" style="margin-top:0">Not connected: data is saved in this browser only. Paste the web app URL from your Apps Script deployment (see the README) to share data across every store and device.</p><div class="form"><div style="grid-column:1/-1"><label for="apiurl">Web app URL</label><input id="apiurl" type="url" placeholder="https://script.google.com/macros/s/…/exec"></div><button class="pri" data-act="connect">Connect</button></div></div>`:`<p class="mut">Connected to your Google Sheet.${LS.get('wit-api')?' <button class="ghost sm" data-act="disconnect">Disconnect this device</button>':''}</p>`}
   <div class="grid2">
    <div class="card"><h3 style="margin-top:0">Stores</h3>
-    ${D.stores.map((s,i)=>`<div class="srow2" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto"><input type="text" value="${esc(s.name)}" data-d="store" data-i="${i}" aria-label="Store name"><input type="password" inputmode="numeric" autocomplete="new-password" data-d="spin" data-i="${i}" aria-label="Store PIN" placeholder="${s.pin?'PIN set · change':'Set PIN'}"><button class="ghost sm" data-act="rm-store" data-i="${i}">Remove</button></div>`).join('')}
+    ${D.stores.map((s,i)=>`<div class="srow2" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto"><input type="text" value="${esc(s.name)}" data-d="store" data-i="${i}" aria-label="Store name"><input type="password" inputmode="numeric" autocomplete="new-password" data-d="spin" data-i="${i}" aria-label="Store PIN" placeholder="${s.pin||s.hasPin?'PIN set · change':'Set PIN'}"><button class="ghost sm" data-act="rm-store" data-i="${i}">Remove</button></div>`).join('')}
     <button data-act="add-store">Add store</button></div>
    <div class="card"><h3 style="margin-top:0">No-sale reasons</h3><label for="reasons">One per line. Staff pick one when a customer leaves without buying.</label>
     <textarea id="reasons" data-d="reasons">${esc(D.reasons.join('\n'))}</textarea></div>
@@ -429,7 +439,7 @@ function vSetup(){
    <button data-act="add-staff" ${D.stores.length?'':'disabled'}>Add staff</button></div>
   <div class="card" style="margin-top:16px"><h3 style="margin-top:0">Store logins</h3>
    <p class="mut" style="margin-top:0">Give each store its own PIN (beside the store name above) and set an admin PIN here. Every device then asks for a login. A device signed in with a store PIN sees only that store and cannot open Setup. The admin PIN sees all stores. Use 6 or more digits. Leave a field blank to keep the current PIN.</p>
-   <div class="form"><div><label for="apin">Admin PIN ${D.adminPin?'(set)':'(not set)'}</label><input id="apin" type="password" inputmode="numeric" autocomplete="new-password" data-d="apin" placeholder="${D.adminPin?'Change admin PIN':'Set admin PIN'}"></div>${D.adminPin?'<button class="ghost" data-act="nopins">Turn off logins</button>':''}</div></div>
+   <div class="form"><div><label for="apin">Admin PIN ${D.adminPin||D.secured?'(set)':'(not set)'}</label><input id="apin" type="password" inputmode="numeric" autocomplete="new-password" data-d="apin" placeholder="${D.adminPin||D.secured?'Change admin PIN':'Set admin PIN'}"></div>${D.adminPin||D.secured?'<button class="ghost" data-act="nopins">Turn off logins</button>':''}</div></div>
   <div class="ctl" style="margin-top:16px"><button class="pri" data-act="save-cfg">Save setup</button><button class="ghost" data-act="discard">Discard changes</button></div>
   <h3>Sample data</h3>
   <p class="mut">Sample walk-ins and bills fill the 7 days before today so you can try the reports. Removing them leaves your own records alone.</p>
@@ -442,8 +452,17 @@ function addWalk(staff,t,extra){
   const id=uid();patch(S.store,S.date,{w:{[id]:{t,s:staff,o:'open',...(extra||{})}}});return id;
 }
 const A={
+  connect:()=>{const u=$('#apiurl').value.trim();if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u)){toast('That doesn’t look like an Apps Script web app URL ending in /exec');return}LS.set('wit-api',u);location.reload()},
+  disconnect:()=>{try{localStorage.removeItem('wit-api')}catch(e){}location.reload()},
   login:async()=>{
     const sel=$('#lg-st').value,pin=$('#lg-pin').value.trim();if(!pin){toast('Enter the PIN');return}
+    if(S.mode==='sheet'){
+      S.login={role:sel==='admin'?'admin':'store',store:sel==='admin'?null:sel,pin};
+      try{const j=await api('login');S.login.ok=true;S.cfg=norm(j.config);LS.set('wit-login',S.login)}
+      catch(e){S.login=null;toast(e.code==='locked'?errMsg(e):e.code==='auth'?'Wrong PIN':errMsg(e));const f=$('#lg-pin');if(f)f.value='';return}
+      if(sel!=='admin'){S.store=sel;LS.set('wit-store',sel)}
+      document.activeElement.blur();location.hash='floor';render(true);flush();return;
+    }
     const h=await pinHash(sel==='admin'?'admin':sel,pin);
     const ok=sel==='admin'?h===S.cfg.adminPin:(S.cfg.stores.find(s=>s.id===sel)||{}).pin===h;
     if(!ok){toast('Wrong PIN');$('#lg-pin').value='';return}
@@ -452,7 +471,7 @@ const A={
     document.activeElement.blur();location.hash='floor';render(true);
   },
   logout:()=>{S.login=null;try{localStorage.removeItem('wit-login')}catch(e){}S.draft=null;render(true)},
-  nopins:()=>{S.draft.adminPin='';S.draft.stores.forEach(s=>{delete s.pin;delete s.newpin});toast('Logins turn off when you save');render(true)},
+  nopins:()=>{S.draft.adminPin='';S.draft.secured=false;S.draft.clearPins=true;S.draft.stores.forEach(s=>s.hasPin=false);S.draft.stores.forEach(s=>{delete s.pin;delete s.newpin});toast('Logins turn off when you save');render(true)},
   'go-setup':()=>{location.hash='setup'},
   'to-today':()=>{S.date=today();render(true)},
   tap:el=>{
@@ -505,6 +524,18 @@ const A={
     const D=S.draft;D.stores=D.stores.filter(s=>s.name.trim());D.staff=D.staff.filter(s=>s.name.trim()&&D.stores.find(x=>x.id===s.store));
     D.stores.forEach(s=>s.name=s.name.trim());D.staff.forEach(s=>{s.name=s.name.trim();s.code=(s.code||'').trim()});
     if(!D.reasons.length)D.reasons=DEF_REASONS;
+    if(S.mode==='sheet'){
+      const pins={};for(const st of D.stores){if(st.newpin){if(st.newpin.length<4){toast('A PIN needs at least 4 digits');return}pins[st.id]=st.newpin}}
+      if(D.newAdmin&&D.newAdmin.length<4){toast('A PIN needs at least 4 digits');return}
+      const anyPin=Object.keys(pins).length||(!D.clearPins&&D.stores.some(st=>st.hasPin));
+      if(anyPin&&!D.secured&&!D.newAdmin){toast('Set an admin PIN too, so store logins can’t open Setup');return}
+      const cfg={stores:D.stores.map(st=>({id:st.id,name:st.name})),staff:D.staff,reasons:D.reasons};
+      try{await saveCfg(cfg,{pins,adminPin:D.newAdmin||'',clearPins:!!D.clearPins});
+        if(D.newAdmin){S.login={role:'admin',store:null,pin:D.newAdmin,ok:true};LS.set('wit-login',S.login)}
+        if(D.clearPins){S.login=null;try{localStorage.removeItem('wit-login')}catch(e){}}
+        S.draft=null;toast('Setup saved to the Google Sheet');location.hash='floor';render(true)}catch(e){toast(errMsg(e))}
+      return;
+    }
     for(const s of D.stores){if(s.newpin){if(s.newpin.length<4){toast('A PIN needs at least 4 digits');return}s.pin=await pinHash(s.id,s.newpin)}delete s.newpin;if(!s.pin)delete s.pin}
     if(D.newAdmin){if(D.newAdmin.length<4){toast('A PIN needs at least 4 digits');return}D.adminPin=await pinHash('admin',D.newAdmin)}delete D.newAdmin;
     if(D.stores.some(s=>s.pin)&&!D.adminPin){toast('Set an admin PIN too, so store logins can’t open Setup');return}
@@ -512,19 +543,21 @@ const A={
     try{await saveCfg(D);S.draft=null;toast('Setup saved');location.hash='floor'}catch(e){toast(errMsg(e))}
   },
   sample:async()=>{
-    if(S.mode==='db'&&!S.daysLoaded){toast('Still loading, try again in a moment');return}
     let c=S.cfg;
     if(!c||!c.stores.length){c={stores:[{id:'s1',name:'Main Street store'},{id:'s2',name:'City Mall store'}],
       staff:[['Priya','P01','s1'],['Arjun','A02','s1'],['Meena','M03','s1'],['Karthik','K04','s1'],['Divya','D05','s2'],['Rahul','R06','s2'],['Sneha','S07','s2']].map(([n,cd,st],i)=>({id:'p'+(i+1),name:n,code:cd,store:st,active:true})),reasons:DEF_REASONS};
       try{await saveCfg(c);S.cfg=norm(c);S.cfgLoaded=true}catch(e){toast(errMsg(e));return}}
     toast('Adding sample data…');
+    const items=[];
     try{for(const st of c.stores)for(let i=1;i<=7;i++){const date=addD(today(),-i),id=st.id+'_'+date;if(S.days[id]&&!S.days[id].sample)continue;
-      const doc=sampleDay(st.id,date,c);if(S.mode==='local'){S.days[id]=doc}else await db.doc('days/'+id).set(doc)}
+      const doc=sampleDay(st.id,date,c);if(S.mode==='local'){S.days[id]=doc}else items.push({store:st.id,date,sample:true,obj:{w:doc.w,b:doc.b}})}
+      if(items.length)await api('bulk',{items});lastScope='';
       if(S.mode==='local')LS.set('wit-days',S.days);
       S.draft=null;S.range={from:addD(today(),-7),to:today(),k:''};toast('Sample data added: see Staff conversion');location.hash='report';render(true);
     }catch(e){toast(errMsg(e))}
   },
-  unsample:async()=>{try{for(const k of Object.keys(S.days))if(S.days[k]&&S.days[k].sample)await delDay(k);if(S.mode==='local')render(true);toast('Sample data removed')}catch(e){toast(errMsg(e))}}
+  unsample:async()=>{if(S.mode==='sheet'){try{await api('unsample');S.days={};lastScope='';render(true);toast('Sample data removed')}catch(e){toast(errMsg(e))}return}
+    try{for(const k of Object.keys(S.days))if(S.days[k]&&S.days[k].sample)await delDay(k);if(S.mode==='local')render(true);toast('Sample data removed')}catch(e){toast(errMsg(e))}}
 };
 function sampleDay(store,date,c){
   const staff=c.staff.filter(s=>s.store===store);let seed=0;for(const ch of store+date)seed=(seed*31+ch.charCodeAt(0))>>>0;
