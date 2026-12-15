@@ -37,9 +37,15 @@ The tracker runs as a Google Apps Script web app inside your company Google acco
 
 ## Updating after a change
 
-When `index.html` or `apps-script/Code.gs` changes on GitHub:
-1. Paste the new contents into the **Index** and **Code.gs** files in Apps Script.
-2. Click **Deploy → Manage deployments → Edit → Version: New version → Deploy**. The URL stays the same.
+Deploy from this repo with [clasp](https://github.com/google/clasp) instead of pasting files:
+
+1. Once: `npm install -g @google/clasp`, then `clasp login`, and turn on the Apps Script API at [script.google.com/home/usersettings](https://script.google.com/home/usersettings).
+2. Once: create `deploy.local.json` (it is not committed) with your ids:
+   ```json
+   { "SCRIPT_ID": "…", "DEPLOYMENT_ID": "…", "SHEET_ID": "…" }
+   ```
+   SCRIPT_ID is in Apps Script under Project Settings. DEPLOYMENT_ID is the part of the web app URL between `/s/` and `/exec`. SHEET_ID is the part of the data sheet's URL after `/d/`.
+3. Every time: `node scripts/deploy.js`. It pushes `apps-script/Code.gs`, `index.html` (as Index) and the manifest, makes a new version and moves the live deployment to it. The URL stays the same.
 
 The GitHub Pages copy is only a demo. It has no shared storage and keeps data in the browser.
 

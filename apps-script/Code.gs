@@ -39,7 +39,8 @@ var BOOK_ = null;
  *  one it creates on first run and remembers in Script Properties as SHEET_ID. */
 function book_() {
   if (BOOK_) return BOOK_;
-  var b = null, props = PropertiesService.getScriptProperties(), id = props.getProperty('SHEET_ID');
+  var b = null, props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('SHEET_ID') || (typeof DEFAULT_SHEET_ID !== 'undefined' ? DEFAULT_SHEET_ID : '');   // DEFAULT_SHEET_ID comes from Settings.gs, written by scripts/deploy.js
   if (id) { try { b = SpreadsheetApp.openById(id); } catch (x) { b = null; } }
   if (!b) { try { b = SpreadsheetApp.getActiveSpreadsheet(); } catch (x) { b = null; } }
   if (!b) { b = SpreadsheetApp.create('Walk-in tracker data'); props.setProperty('SHEET_ID', b.getId()); }
