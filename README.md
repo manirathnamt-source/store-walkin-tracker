@@ -4,7 +4,7 @@ A free, one-page web app for retail stores. It works on phones, tablets and desk
 
 - **Floor**: staff tap their own tile each time they start attending a customer. Each walk-in is then marked *Sold* (with bill number and amount), *No sale* (with a reason) or *Service only* (left out of conversion).
 - **Bills & matching**: paste the day's bills from the billing system (bill no, amount, staff name or code, time). Each bill is matched to a walk-in by bill number. The page flags bills with no walk-in tap, sales whose bill isn't in the billing system, and staff mismatches.
-- **Staff conversion**: walk-ins, sales, conversion %, average bill, lost-sale reasons and walk-ins by hour, for each staff member and store. Copies as CSV for Excel.
+- **Staff conversion**: walk-ins, sales, conversion %, average bill, lost-sale reasons and walk-ins by hour, for each staff member. With the admin login, a store-wise table for all stores, filtered by cluster manager. Copies as CSV for Excel.
 - **Store logins**: each store signs in with its own PIN and sees only its own data. The admin PIN sees all stores and opens Setup. PINs are checked by the Google Sheet script, not in the page.
 
 Data is saved in a **Google Sheet you own**, and the page is served by a free Google Apps Script in your company Google account. No paid services are used.
@@ -13,8 +13,8 @@ Data is saved in a **Google Sheet you own**, and the page is served by a free Go
 
 The tracker runs as a Google Apps Script web app inside your company Google account. Only people signed in with a company Google account can open it, and each store then signs in with its own PIN.
 
-1. **Create the sheet.** Go to [sheets.new](https://sheets.new) and name it something like *Walk-in tracker data*.
-2. **Add the script.** In the sheet, open **Extensions → Apps Script**. Replace everything in `Code.gs` with [`apps-script/Code.gs`](apps-script/Code.gs) from this repo.
+1. **Create the script.** Either open a Google Sheet and choose **Extensions → Apps Script**, or create a new project at [script.google.com](https://script.google.com). A standalone script creates its own *Walk-in tracker data* sheet the first time it runs, and Setup links to it.
+2. **Add the code.** Replace everything in `Code.gs` with [`apps-script/Code.gs`](apps-script/Code.gs) from this repo.
 3. **Add the page.** In Apps Script, click **+** next to *Files*, then **HTML**, and name it exactly **Index**. Replace its contents with the whole of [`index.html`](index.html). Click **Save**.
 4. **Set the time zone.** Open **Project Settings** (gear icon) and set the time zone to your stores' zone (for example *(GMT+05:30) India Standard Time*).
 5. **Deploy.** Click **Deploy → New deployment** (or **Manage deployments → Edit** if you already deployed). Choose **Web app** and set:
@@ -24,7 +24,8 @@ The tracker runs as a Google Apps Script web app inside your company Google acco
    Choose **New version**, click **Deploy**, and allow the permissions.
 6. **Open the web app URL** (ending in `/exec`). That is the tracker. Bookmark it, or add it to the home screen, on each store's phone or tablet.
 7. **Set up stores, staff and PINs.** Open **Setup** in the tracker:
-   - add your stores and staff, with each person's code from the billing system
+   - add your stores, or paste a whole list under **Add many stores from a list** (store name, city, sub-zone, cluster manager)
+   - add staff, with each person's code from the billing system
    - give each store a PIN and set an admin PIN
    - click **Save**
 

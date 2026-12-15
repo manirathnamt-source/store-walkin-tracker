@@ -95,6 +95,9 @@ td.num,th.num{text-align:right}
 #toast button{background:#0b1433;color:#fff}
 .srow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1.6fr) auto auto;gap:8px;align-items:center;margin-bottom:8px}
 .login{max-width:420px;margin:40px auto;background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:24px}.login>div{margin-bottom:14px}
+.strow{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:center;margin-bottom:8px}
+.strow input{min-height:40px;padding:6px 10px}
+@media(max-width:700px){.strow{grid-template-columns:1fr 1fr;padding-bottom:10px;border-bottom:1px solid var(--line)}.strow input:first-child{grid-column:1/-1}}
 .srow2{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-bottom:8px}
 .chk{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mut);margin:0}
 .chk input{width:22px;min-height:22px}
@@ -148,7 +151,7 @@ function firstOfPrevMonth(){const d=new Date();return ymd(new Date(d.getFullYear
 
 const S={cfg:null,cfgLoaded:false,days:{},daysLoaded:false,mode:'loading',view:'floor',
   store:LS.get('wit-store'),date:today(),exp:null,draft:null,dirty:false,readonly:false,
-  range:{from:addD(today(),-6),to:today(),k:'7d'},rstore:'cur',login:LS.get('wit-login')};
+  range:{from:addD(today(),-6),to:today(),k:'7d'},rstore:'cur',rcm:'',login:LS.get('wit-login')};
 async function sha(t){try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch(e){let h=2166136261;for(const c of t){h^=c.charCodeAt(0);h=Math.imul(h,16777619)>>>0}return 'f'+h.toString(16)}}
 const pinHash=(scope,pin)=>sha('wit:'+scope+':'+pin);
 const secured=()=>S.mode==='sheet'?!!(S.cfg&&S.cfg.secured):!!(S.cfg&&S.cfg.adminPin);
@@ -261,7 +264,8 @@ function header(){
   const sa=document.querySelector('#nav a[data-v=setup]');if(sa)sa.style.display=isAdmin()?'':'none';
   if(st.length&&!st.find(s=>s.id===S.store))S.store=st[0].id;
   const sel=$('#store');
-  sel.innerHTML=st.length?st.map(s=>`<option value="${esc(s.id)}"${s.id===S.store?' selected':''}>${esc(s.name)}</option>`).join(''):'<option>No stores yet</option>';
+  const opt=s=>`<option value="${esc(s.id)}"${s.id===S.store?' selected':''}>${esc(s.name)}</option>`,zs=[...new Set(st.map(s=>s.zone||''))];
+  sel.innerHTML=!st.length?'<option>No stores yet</option>':zs.length>1?zs.map(z=>`<optgroup label="${esc(z||'Other')}">${st.filter(s=>(s.zone||'')===z).map(opt).join('')}</optgroup>`).join(''):st.map(opt).join('');
   $('#date').value=S.date;$('#date').max=today();
   document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===S.view));
 }
@@ -372,7 +376,7 @@ function aggregate(from,to,which){
   const R={},tot={walk:0,sold:0,ver:0,sales:0,lost:0,svc:0,open:0,bills:0,matched:0,missed:0,nf:0},reasons={},hours={};
   const row=id=>R[id]||(R[id]={id,walk:0,sold:0,ver:0,sales:0,lost:0,open:0,missed:0,late:0,nf:0,reasons:{}});
   const days=new Set();
-  for(const k in S.days){const d=S.days[k];if(!d||d.date<from||d.date>to)continue;if(which!=='all'&&d.store!==which)continue;
+  for(const k in S.days){const d=S.days[k];if(!d||d.date<from||d.date>to)continue;if(which!=='all'&&(Array.isArray(which)?!which.includes(d.store):d.store!==which))continue;
     days.add(d.date);const{W,B}=dayInfo(d);
     W.forEach(w=>{if(w.o==='x'){tot.svc++;return}const r=row(w.s||'-');r.walk++;tot.walk++;const h=new Date(w.t).getHours();const H=hours[h]||(hours[h]={w:0,s:0});H.w++;if(w.late)r.late++;
       if(w.o==='sold'){r.sold++;tot.sold++;r.sales+=w.amt;tot.sales+=w.amt;H.s++;if(w.ver){r.ver++;tot.ver++}if(w.nf){r.nf++;tot.nf++}}
@@ -384,8 +388,12 @@ function aggregate(from,to,which){
 }
 function vReport(){
   const{from,to,k}=S.range;subDays(from<firstOfPrevMonth()?from:firstOfPrevMonth());
-  const which=S.rstore==='all'&&isAdmin()?'all':S.store;
+  const all=S.rstore==='all'&&isAdmin(),cms=[...new Set(stores().map(s=>s.cm).filter(Boolean))].sort();
+  if(!cms.includes(S.rcm))S.rcm='';
+  const inScope=all?stores().filter(s=>!S.rcm||s.cm===S.rcm):[];
+  const which=all?(S.rcm?inScope.map(s=>s.id):'all'):S.store;
   const{R,tot,reasons,hours}=aggregate(from,to,which);
+  const SR=all?inScope.map(s=>{const a=aggregate(from,to,s.id).tot;return{s,...a}}).sort((a,b)=>(b.walk?b.sold/b.walk:-1)-(a.walk?a.sold/a.walk:-1)):[];
   R.sort((a,b)=>(b.walk?b.sold/b.walk:0)-(a.walk?a.sold/a.walk:0)||b.walk-a.walk);
   const ranked=R.filter(r=>r.id!=='-'&&r.walk>=5),best=ranked[0];
   const title=tot.walk?`${pct(tot.sold,tot.walk)} of walk-ins bought${best?` · ${esc(sName(best.id))} leads at ${pct(best.sold,best.walk)}`:''}`:'No walk-ins in this period';
@@ -396,7 +404,7 @@ function vReport(){
   const topR=r=>{const e=Object.entries(r.reasons).sort((a,b)=>b[1]-a[1])[0];return e?`${esc(e[0])} (${e[1]})`:'–'};
   return `<div class="ctl" style="margin-top:20px">${chips}</div>
   <div class="ctl" style="margin-top:10px"><div><label for="r-from">From</label><input id="r-from" type="date" value="${from}" data-act="rfrom"></div><div><label for="r-to">To</label><input id="r-to" type="date" value="${to}" data-act="rto"></div>
-  <div><label for="r-st">Stores</label><select id="r-st" data-act="rstore"><option value="cur"${S.rstore!=='all'?' selected':''}>${esc(stName(S.store))}</option>${isAdmin()?`<option value="all"${S.rstore==='all'?' selected':''}>All stores</option>`:''}</select></div></div>
+  <div><label for="r-st">Stores</label><select id="r-st" data-act="rstore"><option value="cur"${S.rstore!=='all'?' selected':''}>${esc(stName(S.store))}</option>${isAdmin()?`<option value="all"${S.rstore==='all'?' selected':''}>All stores</option>`:''}</select></div>${all&&cms.length?`<div><label for="r-cm">Cluster manager</label><select id="r-cm" data-act="rcm"><option value="">All</option>${cms.map(c=>`<option${c===S.rcm?' selected':''}>${esc(c)}</option>`).join('')}</select></div>`:''}</div>
   <h2>${title}</h2>
   <div class="kpis">
     <div class="kpi"><span>Walk-ins</span><b>${tot.walk}</b></div>
@@ -407,9 +415,12 @@ function vReport(){
     <div class="kpi lo"><span>POS bills with a tap</span><b>${pct(tot.matched,tot.bills)}</b></div>
   </div>
   <p class="hint">Service-only visits (${tot.svc}) are left out. ${tot.open?`${tot.open} walk-ins still have no outcome and count as not sold.`:''} ${tot.missed?`${tot.missed} POS bills had no walk-in tap, so real walk-ins were higher than counted.`:''}</p>
+  ${all?`<h3>Conversion by store</h3>
+  <div class="scroll"><table><thead><tr><th>Store</th><th>CM</th><th class="num">Walk-ins</th><th class="num">Sold</th><th>Conversion</th><th class="num">Sales</th><th class="num">Avg bill</th><th class="num">Bills with a tap</th><th class="num">Missed taps</th></tr></thead><tbody>${SR.map(r=>`<tr><td><b>${esc(r.s.name)}</b>${r.s.city?`<br><span class="mut" style="font-size:13px">${esc(r.s.city)}</span>`:''}</td><td>${esc(r.s.cm||'–')}</td><td class="num">${r.walk}</td><td class="num">${r.sold}</td><td><div style="display:flex;gap:8px;align-items:center"><b style="width:3em">${pct(r.sold,r.walk)}</b><div class="bar" style="flex:1"><i style="width:${r.walk?Math.round(r.sold*100/r.walk):0}%"></i></div></div></td><td class="num">${inr(r.sales)}</td><td class="num">${r.sold?inr(r.sales/r.sold):'–'}</td><td class="num">${pct(r.matched,r.bills)}</td><td class="num">${r.missed?`<span class="badge b-warn">${r.missed}</span>`:'0'}</td></tr>`).join('')}</tbody></table></div>
+  <p class="hint">Stores with no walk-ins recorded in this period show a dash and sit at the bottom.</p>`:''}
   <h3>Conversion by staff</h3>
   <div class="scroll"><table><thead><tr><th>Staff</th><th class="num">Walk-ins</th><th class="num">Sold</th><th>Conversion</th><th class="num">Sales</th><th class="num">Avg bill</th><th class="num">No sale</th><th>Top reason lost</th><th class="num">Matched to POS</th><th class="num">Missed taps</th></tr></thead><tbody>
-  ${R.map(r=>`<tr><td><b>${esc(sName(r.id))}</b></td><td class="num">${r.walk}</td><td class="num">${r.sold}</td><td><div style="display:flex;gap:8px;align-items:center"><b style="width:3em">${pct(r.sold,r.walk)}</b><div class="bar" style="flex:1"><i style="width:${r.walk?Math.round(r.sold*100/r.walk):0}%"></i></div></div></td><td class="num">${inr(r.sales)}</td><td class="num">${r.sold?inr(r.sales/r.sold):'–'}</td><td class="num">${r.lost}</td><td>${topR(r)}</td><td class="num">${r.ver} of ${r.sold}${r.nf?` <span class="badge b-bad">${r.nf} not found</span>`:''}</td><td class="num">${r.missed?`<span class="badge b-warn">${r.missed}</span>`:'0'}</td></tr>`).join('')||'<tr><td colspan="10" class="mut">No data for this period.</td></tr>'}
+  ${R.map(r=>`<tr><td><b>${esc(sName(r.id))}</b>${all&&r.id!=='-'?`<br><span class="mut" style="font-size:13px">${esc(stName((S.cfg.staff.find(x=>x.id===r.id)||{}).store))}</span>`:''}</td><td class="num">${r.walk}</td><td class="num">${r.sold}</td><td><div style="display:flex;gap:8px;align-items:center"><b style="width:3em">${pct(r.sold,r.walk)}</b><div class="bar" style="flex:1"><i style="width:${r.walk?Math.round(r.sold*100/r.walk):0}%"></i></div></div></td><td class="num">${inr(r.sales)}</td><td class="num">${r.sold?inr(r.sales/r.sold):'–'}</td><td class="num">${r.lost}</td><td>${topR(r)}</td><td class="num">${r.ver} of ${r.sold}${r.nf?` <span class="badge b-bad">${r.nf} not found</span>`:''}</td><td class="num">${r.missed?`<span class="badge b-warn">${r.missed}</span>`:'0'}</td></tr>`).join('')||'<tr><td colspan="10" class="mut">No data for this period.</td></tr>'}
   </tbody></table></div>
   <p class="hint">“Matched to POS” counts sales whose bill number was found in the imported bills. “Missed taps” are POS bills by that person with no walk-in recorded.</p>
   <div class="grid2" style="margin-top:8px">
@@ -422,15 +433,22 @@ function vReport(){
 }
 
 function vSetup(){
+  if(S.mode==='sheet'&&isAdmin()&&!S.sheetUrl&&!S.infoAsked){S.infoAsked=true;api('info').then(j=>{if(j.sheetUrl&&/^https:\/\/docs\.google\.com\//.test(j.sheetUrl)){S.sheetUrl=j.sheetUrl;const p=document.createElement('p');p.className='mut';p.innerHTML='Your data sheet: <a target="_blank" rel="noopener" style="color:var(--teal)">open in Google Sheets</a>';p.querySelector('a').href=j.sheetUrl;const h=$('#main h2');if(h)h.after(p)}}).catch(()=>{})}
   if(!S.draft)S.draft=JSON.parse(JSON.stringify(S.cfg||{stores:[],staff:[],reasons:DEF_REASONS}));
   const D=S.draft,stOpts=v=>D.stores.map(s=>`<option value="${esc(s.id)}"${s.id===v?' selected':''}>${esc(s.name||'Unnamed store')}</option>`).join('');
   const hasSample=S.mode==='sheet'||Object.values(S.days).some(d=>d&&d.sample);
   return `<h2>Stores and staff</h2>
   ${S.mode==='local'?`<div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">Connect your Google Sheet</h3><p class="mut" style="margin-top:0">Not connected: data is saved in this browser only. Paste the web app URL from your Apps Script deployment (see the README) to share data across every store and device.</p><div class="form"><div style="grid-column:1/-1"><label for="apiurl">Web app URL</label><input id="apiurl" type="url" placeholder="https://script.google.com/macros/s/…/exec"></div><button class="pri" data-act="connect">Connect</button></div></div>`:`<p class="mut">Connected to your Google Sheet.${!GAS&&LS.get('wit-api')?' <button class="ghost sm" data-act="disconnect">Disconnect this device</button>':''}</p>`}
-  <div class="grid2">
-   <div class="card"><h3 style="margin-top:0">Stores</h3>
-    ${D.stores.map((s,i)=>`<div class="srow2" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto"><input type="text" value="${esc(s.name)}" data-d="store" data-i="${i}" aria-label="Store name"><input type="password" inputmode="numeric" autocomplete="new-password" data-d="spin" data-i="${i}" aria-label="Store PIN" placeholder="${s.pin||s.hasPin?'PIN set · change':'Set PIN'}"><button class="ghost sm" data-act="rm-store" data-i="${i}">Remove</button></div>`).join('')}
-    <button data-act="add-store">Add store</button></div>
+  ${S.sheetUrl?`<p class="mut">Your data sheet: <a href="${esc(S.sheetUrl)}" target="_blank" rel="noopener" style="color:var(--teal)">open in Google Sheets</a></p>`:''}
+  <div class="card"><h3 style="margin-top:0">Stores (${D.stores.length})</h3>
+    <div class="strow mut" style="font-size:13px;margin-bottom:4px"><span>Store</span><span>City</span><span>Sub-zone</span><span>Cluster manager</span><span>Store PIN</span><span></span></div>
+    ${D.stores.map((s,i)=>`<div class="strow"><input type="text" value="${esc(s.name)}" data-d="store" data-i="${i}" aria-label="Store name" placeholder="Store name"><input type="text" value="${esc(s.city||'')}" data-d="scity" data-i="${i}" aria-label="City" placeholder="City"><input type="text" value="${esc(s.zone||'')}" data-d="szone" data-i="${i}" aria-label="Sub-zone" placeholder="Sub-zone"><input type="text" value="${esc(s.cm||'')}" data-d="scm" data-i="${i}" aria-label="Cluster manager" placeholder="Cluster manager"><input type="password" inputmode="numeric" autocomplete="new-password" data-d="spin" data-i="${i}" aria-label="Store PIN" placeholder="${s.pin||s.hasPin?'PIN set · change':'Set PIN'}"><button class="ghost sm" data-act="rm-store" data-i="${i}">Remove</button></div>`).join('')}
+    <button data-act="add-store">Add store</button>
+    <details style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">Add many stores from a list</summary>
+      <label for="storelist" style="margin-top:10px">One store per line: store name, city, sub-zone, cluster manager. Copy the columns from Excel or Google Sheets. Stores already in the list are updated, not duplicated.</label>
+      <textarea id="storelist" placeholder="BLR - JAYNAGAR, Bangalore, Bangalore South, Kanagarathinam"></textarea>
+      <div class="ctl" style="margin-top:8px"><button data-act="import-stores">Add these stores</button></div></details></div>
+  <div class="grid2" style="margin-top:16px">
    <div class="card"><h3 style="margin-top:0">No-sale reasons</h3><label for="reasons">One per line. Staff pick one when a customer leaves without buying.</label>
     <textarea id="reasons" data-d="reasons">${esc(D.reasons.join('\n'))}</textarea></div>
   </div>
@@ -511,10 +529,18 @@ const A={
     else if(k==='lm'){f=ymd(new Date(d.getFullYear(),d.getMonth()-1,1));to=ymd(new Date(d.getFullYear(),d.getMonth(),0))}
     S.range={from:f,to,k};render(true)},
   copycsv:async()=>{
-    const which=S.rstore==='all'?'all':S.store,{R}=aggregate(S.range.from,S.range.to,which);
+    const all=S.rstore==='all'&&isAdmin(),which=all?(S.rcm?stores().filter(s=>s.cm===S.rcm).map(s=>s.id):'all'):S.store,{R}=aggregate(S.range.from,S.range.to,which);
     const q=v=>{const s=String(v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
     const L=[['Staff','Walk-ins','Sold','Conversion %','Sales','Avg bill','No sale','Matched to POS','Missed taps'].join(',')].concat(R.map(r=>[sName(r.id),r.walk,r.sold,r.walk?Math.round(r.sold*100/r.walk):0,Math.round(r.sales),r.sold?Math.round(r.sales/r.sold):0,r.lost,r.ver,r.missed].map(q).join(',')));
     try{await navigator.clipboard.writeText(L.join('\n'));toast('Copied. Paste into Excel or Sheets.')}catch(e){toast('Copy was blocked by the browser')}
+  },
+  'import-stores':()=>{
+    const lines=$('#storelist').value.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);let add=0,upd=0;
+    for(const l of lines){const c=l.split(/\t|,|;/).map(x=>x.trim());if(!c[0]||/^store\s*name$/i.test(c[0]))continue;
+      const ex=S.draft.stores.find(s=>s.name.trim().toLowerCase()===c[0].toLowerCase());
+      if(ex){ex.city=c[1]||ex.city||'';ex.zone=c[2]||ex.zone||'';ex.cm=c[3]||ex.cm||'';upd++}
+      else{S.draft.stores.push({id:'s'+uid(),name:c[0],city:c[1]||'',zone:c[2]||'',cm:c[3]||''});add++}}
+    render(true);toast(add+upd?`${add} stores added, ${upd} updated. Click Save setup to keep them.`:'No stores found in the list');
   },
   'add-store':()=>{S.draft.stores.push({id:'s'+uid(),name:''});render(true)},
   'rm-store':el=>{const s=S.draft.stores[+el.dataset.i];if(S.draft.staff.some(x=>x.store===s.id)){toast('Move or remove this store’s staff first');return}S.draft.stores.splice(+el.dataset.i,1);render(true)},
@@ -530,7 +556,7 @@ const A={
       if(D.newAdmin&&D.newAdmin.length<4){toast('A PIN needs at least 4 digits');return}
       const anyPin=Object.keys(pins).length||(!D.clearPins&&D.stores.some(st=>st.hasPin));
       if(anyPin&&!D.secured&&!D.newAdmin){toast('Set an admin PIN too, so store logins can’t open Setup');return}
-      const cfg={stores:D.stores.map(st=>({id:st.id,name:st.name})),staff:D.staff,reasons:D.reasons};
+      const cfg={stores:D.stores.map(st=>({id:st.id,name:st.name,city:(st.city||'').trim(),zone:(st.zone||'').trim(),cm:(st.cm||'').trim()})),staff:D.staff,reasons:D.reasons};
       try{await saveCfg(cfg,{pins,adminPin:D.newAdmin||'',clearPins:!!D.clearPins});
         if(D.newAdmin){S.login={role:'admin',store:null,pin:D.newAdmin,ok:true};LS.set('wit-login',S.login)}
         if(D.clearPins){S.login=null;try{localStorage.removeItem('wit-login')}catch(e){}}
@@ -561,7 +587,7 @@ const A={
     try{for(const k of Object.keys(S.days))if(S.days[k]&&S.days[k].sample)await delDay(k);if(S.mode==='local')render(true);toast('Sample data removed')}catch(e){toast(errMsg(e))}}
 };
 function sampleDay(store,date,c){
-  const staff=c.staff.filter(s=>s.store===store);let seed=0;for(const ch of store+date)seed=(seed*31+ch.charCodeAt(0))>>>0;
+  const staff=c.staff.filter(s=>s.store===store&&s.active!==false);if(!staff.length)return{store,date,sample:true,w:{},b:{}};let seed=0;for(const ch of store+date)seed=(seed*31+ch.charCodeAt(0))>>>0;
   const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
   const rates=staff.map((s,i)=>0.22+((i*37)%30)/100),dd=pd(date),W={},B={},pre=store.toUpperCase()+date.slice(5).replace('-','');
   const n=22+Math.floor(rnd()*20);let seq=1;
@@ -589,12 +615,16 @@ document.addEventListener('change',e=>{
   if(a==='link'&&el.value){const b=dayDoc(S.store,S.date).b[el.dataset.b];if(b)patch(S.store,S.date,{w:{[el.value]:{o:'sold',b:b.n,a:num(b.a),r:''}}});el.blur();return}
   if(a==='rfrom'||a==='rto'){const f=$('#r-from').value,t=$('#r-to').value;if(f&&t){S.range={from:f<=t?f:t,to:f<=t?t:f,k:''};el.blur();render(true)}return}
   if(a==='rstore'){S.rstore=el.value;el.blur();render(true);return}
+  if(a==='rcm'){S.rcm=el.value;el.blur();render(true);return}
   if(d==='sstore'){S.draft.staff[+el.dataset.i].store=el.value}
   if(d==='sact'){S.draft.staff[+el.dataset.i].active=el.checked}
 });
 document.addEventListener('input',e=>{
   const el=e.target,d=el.dataset.d;if(!d||!S.draft)return;const i=+el.dataset.i;
   if(d==='store')S.draft.stores[i].name=el.value;
+  if(d==='scity')S.draft.stores[i].city=el.value;
+  if(d==='szone')S.draft.stores[i].zone=el.value;
+  if(d==='scm')S.draft.stores[i].cm=el.value;
   if(d==='sname')S.draft.staff[i].name=el.value;
   if(d==='scode')S.draft.staff[i].code=el.value;
   if(d==='spin')S.draft.stores[i].newpin=el.value.trim();

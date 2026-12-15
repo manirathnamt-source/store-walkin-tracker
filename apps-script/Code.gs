@@ -34,7 +34,20 @@ function doPost(e) {
 }
 
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
-function book_() { return SpreadsheetApp.getActiveSpreadsheet(); }
+var BOOK_ = null;
+/** The data spreadsheet: the sheet this script is attached to, or (for a standalone script)
+ *  one it creates on first run and remembers in Script Properties as SHEET_ID. */
+function book_() {
+  if (BOOK_) return BOOK_;
+  var b = null;
+  try { b = SpreadsheetApp.getActiveSpreadsheet(); } catch (x) {}
+  if (!b) {
+    var props = PropertiesService.getScriptProperties(), id = props.getProperty('SHEET_ID');
+    if (id) { try { b = SpreadsheetApp.openById(id); } catch (x) { b = null; } }
+    if (!b) { b = SpreadsheetApp.create('Walk-in tracker data'); props.setProperty('SHEET_ID', b.getId()); }
+  }
+  return (BOOK_ = b);
+}
 function tz_() { return Session.getScriptTimeZone() || 'Asia/Kolkata'; }
 
 function sheet_(name, cols, textCols) {
@@ -74,7 +87,7 @@ function pins_() {
 function publicConfig_() {
   var c = config_(), p = pins_();
   return {
-    stores: (c.stores || []).map(function (s) { return { id: s.id, name: s.name, hasPin: !!p[s.id] }; }),
+    stores: (c.stores || []).map(function (s) { return { id: s.id, name: s.name, city: s.city || '', zone: s.zone || '', cm: s.cm || '', hasPin: !!p[s.id] }; }),
     staff: c.staff || [], reasons: c.reasons || [], secured: !!p.admin
   };
 }
@@ -99,6 +112,7 @@ function handle_(req) {
   if (w.role !== 'admin') return { ok: false, error: 'admin_only' };
   if (req.action === 'bulk') return locked_(function () { (req.items || []).forEach(function (i) { patch_(i.store, i.date, i.obj || {}, !!i.sample); }); return { ok: true }; });
   if (req.action === 'saveConfig') return locked_(function () { saveConfig_(req); return { ok: true, config: publicConfig_() }; });
+  if (req.action === 'info') return { ok: true, sheetUrl: book_().getUrl() };
   if (req.action === 'unsample') return locked_(function () { unsample_(); return { ok: true }; });
   return { ok: false, error: 'unknown_action' };
 }
@@ -178,7 +192,7 @@ function patch_(store, date, obj, sample) {
 function saveConfig_(req) {
   var c = req.config || {};
   var clean = {
-    stores: (c.stores || []).map(function (s) { return { id: String(s.id), name: String(s.name) }; }),
+    stores: (c.stores || []).map(function (s) { return { id: String(s.id), name: String(s.name), city: String(s.city || ''), zone: String(s.zone || ''), cm: String(s.cm || '') }; }),
     staff: (c.staff || []).map(function (s) { return { id: String(s.id), name: String(s.name), code: String(s.code || ''), store: String(s.store), active: s.active !== false }; }),
     reasons: (c.reasons || []).map(String)
   };
