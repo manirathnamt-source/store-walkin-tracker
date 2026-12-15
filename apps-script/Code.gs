@@ -8,7 +8,7 @@
  *
  * Tabs it creates: Walkins, Bills, Config, Logins (hidden; holds the PINs).
  */
-var W_COLS = ['id','store','date','time_ms','time','staff_id','staff_name','outcome','bill_no','amount','reason','added_later','deleted','sample','updated'];
+var W_COLS = ['id','store','date','time_ms','time','staff_id','staff_name','outcome','bill_no','amount','reason','added_later','deleted','sample','updated','outcome_ms','outcome_time','minutes_taken'];
 var B_COLS = ['key','store','date','bill_no','amount','pos_staff','bill_time','deleted','sample','updated'];
 
 function doGet(e) {
@@ -39,13 +39,10 @@ var BOOK_ = null;
  *  one it creates on first run and remembers in Script Properties as SHEET_ID. */
 function book_() {
   if (BOOK_) return BOOK_;
-  var b = null;
-  try { b = SpreadsheetApp.getActiveSpreadsheet(); } catch (x) {}
-  if (!b) {
-    var props = PropertiesService.getScriptProperties(), id = props.getProperty('SHEET_ID');
-    if (id) { try { b = SpreadsheetApp.openById(id); } catch (x) { b = null; } }
-    if (!b) { b = SpreadsheetApp.create('Walk-in tracker data'); props.setProperty('SHEET_ID', b.getId()); }
-  }
+  var b = null, props = PropertiesService.getScriptProperties(), id = props.getProperty('SHEET_ID');
+  if (id) { try { b = SpreadsheetApp.openById(id); } catch (x) { b = null; } }
+  if (!b) { try { b = SpreadsheetApp.getActiveSpreadsheet(); } catch (x) { b = null; } }
+  if (!b) { b = SpreadsheetApp.create('Walk-in tracker data'); props.setProperty('SHEET_ID', b.getId()); }
   return (BOOK_ = b);
 }
 function tz_() { return Session.getScriptTimeZone() || 'Asia/Kolkata'; }
@@ -63,7 +60,7 @@ function sheet_(name, cols, textCols) {
   }
   return s;
 }
-function wSheet_() { return sheet_('Walkins', W_COLS, ['id','store','date','time','staff_id','bill_no']); }
+function wSheet_() { return sheet_('Walkins', W_COLS, ['id','store','date','time','staff_id','bill_no','outcome_time']); }
 function bSheet_() { return sheet_('Bills', B_COLS, ['key','store','date','bill_no','pos_staff','bill_time']); }
 
 function rows_(s) {
@@ -108,11 +105,26 @@ function handle_(req) {
   if (!w) return { ok: false, error: 'auth' };
   if (req.action === 'login') return { ok: true, role: w.role, store: w.store || null, config: publicConfig_() };
   if (req.action === 'days') return { ok: true, days: days_(req, w) };
-  if (req.action === 'patch') { allowed_(w, req.store); return locked_(function () { patch_(req.store, req.date, req.obj || {}, false); return { ok: true }; }); }
+  if (req.action === 'patch') { allowed_(w, req.store); return locked_(function () { patch_(req.store, req.date, req.obj || {}, false, w.role); return { ok: true }; }); }
+  if (req.action === 'saveStaff') {
+    var st = w.role === 'store' ? w.store : String(req.store || '');
+    if (!st) return { ok: false, error: 'bad_store' };
+    return locked_(function () { saveStaff_(st, req.staff || []); return { ok: true, config: publicConfig_() }; });
+  }
   if (w.role !== 'admin') return { ok: false, error: 'admin_only' };
   if (req.action === 'bulk') return locked_(function () { (req.items || []).forEach(function (i) { patch_(i.store, i.date, i.obj || {}, !!i.sample); }); return { ok: true }; });
   if (req.action === 'saveConfig') return locked_(function () { saveConfig_(req); return { ok: true, config: publicConfig_() }; });
   if (req.action === 'info') return { ok: true, sheetUrl: book_().getUrl() };
+  if (req.action === 'setSheet') {
+    var m = String(req.url || '').match(/\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/) || String(req.url || '').match(/^([A-Za-z0-9_-]{20,})$/);
+    if (!m) return { ok: false, error: 'bad_sheet_link' };
+    var nb; try { nb = SpreadsheetApp.openById(m[1]); } catch (x) { return { ok: false, error: 'sheet_not_found' }; }
+    var oldPins = pins_();
+    PropertiesService.getScriptProperties().setProperty('SHEET_ID', m[1]); BOOK_ = nb;
+    var np = pins_(), rows = Object.keys(oldPins).map(function (k) { return [k, oldPins[k]]; });
+    if (!Object.keys(np).length && rows.length) sheet_('Logins', ['who', 'pin'], ['who', 'pin']).getRange(2, 1, rows.length, 2).setValues(rows);   // keep the same PINs
+    return { ok: true, sheetUrl: nb.getUrl(), config: publicConfig_() };
+  }
   if (req.action === 'unsample') return locked_(function () { unsample_(); return { ok: true }; });
   return { ok: false, error: 'unknown_action' };
 }
@@ -132,7 +144,7 @@ function days_(req, w) {
     var st = String(r[1]), dt = d_(r[2]);
     if (!keep(st, dt) || r[12] === true) return;
     var d = doc(st, dt);
-    d.w[String(r[0])] = { t: Number(r[3]), s: String(r[5] || '-'), o: String(r[7] || 'open'), b: String(r[8] || ''), a: Number(r[9]) || 0, r: String(r[10] || ''), late: r[11] === true };
+    d.w[String(r[0])] = { t: Number(r[3]), s: String(r[5] || '-'), o: String(r[7] || 'open'), b: String(r[8] || ''), a: Number(r[9]) || 0, r: String(r[10] || ''), late: r[11] === true, ct: Number(r[15]) || 0 };
     if (r[13] === true) d.sample = true;
   });
   rows_(bSheet_()).forEach(function (r) {
@@ -148,17 +160,24 @@ function days_(req, w) {
 function staffNames_() { var m = {}; (config_().staff || []).forEach(function (s) { m[s.id] = s.name; }); return m; }
 function index_(s, keyFn) { var m = {}; rows_(s).forEach(function (r, i) { m[keyFn(r)] = i + 2; }); return m; }
 
-function patch_(store, date, obj, sample) {
+function patch_(store, date, obj, sample, role) {
   if (!store || !/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new Error('bad_day');
   var now = new Date(), names = staffNames_();
   if (obj.w) {
     var ws = wSheet_(), wi = index_(ws, function (r) { return String(r[0]); }), add = [];
     Object.keys(obj.w).forEach(function (id) {
       var f = obj.w[id], row = wi[id], cur;
+      if (role === 'store' && f.del === true) throw new Error('admin_only_delete');   // only the admin removes walk-ins
       if (row) cur = ws.getRange(row, 1, 1, W_COLS.length).getValues()[0];
-      else cur = [id, store, date, '', '', '-', '', 'open', '', 0, '', false, false, !!sample, ''];
+      else cur = [id, store, date, '', '', '-', '', 'open', '', 0, '', false, false, !!sample, '', '', '', ''];
+      while (cur.length < W_COLS.length) cur.push('');
       if (row && String(cur[1]) !== store) return;            // a walk-in never moves store
-      if ('t' in f) { cur[3] = Number(f.t); cur[4] = Utilities.formatDate(new Date(Number(f.t)), tz_(), 'HH:mm'); }
+      if ('t' in f) { cur[3] = Number(f.t); cur[4] = Utilities.formatDate(new Date(Number(f.t)), tz_(), 'HH:mm:ss'); }
+      if ('ct' in f) {   // when the outcome was marked, and minutes from tap to outcome
+        var ct = Number(f.ct) || 0;
+        cur[15] = ct || ''; cur[16] = ct ? Utilities.formatDate(new Date(ct), tz_(), 'HH:mm:ss') : '';
+        cur[17] = ct && Number(cur[3]) ? Math.max(0, Math.round((ct - Number(cur[3])) / 60000)) : '';
+      }
       if ('s' in f) { cur[5] = String(f.s || '-'); cur[6] = f.s === '-' ? 'Unassigned' : (names[f.s] || ''); }
       if ('o' in f) cur[7] = String(f.o);
       if ('b' in f) cur[8] = String(f.b || '');
@@ -205,6 +224,20 @@ function saveConfig_(req) {
   var rows = Object.keys(p).filter(function (k) { return k === 'admin' || ids[k]; }).map(function (k) { return [k, p[k]]; });
   if (ls.getLastRow() > 1) ls.getRange(2, 1, ls.getLastRow() - 1, 2).clearContent();
   if (rows.length) ls.getRange(2, 1, rows.length, 2).setValues(rows);
+}
+
+/** A store login edits only its own store's staff. Staff are never deleted here, only made inactive. */
+function saveStaff_(store, list) {
+  var c = config_(), keep = (c.staff || []).filter(function (s) { return s.store !== store; });
+  var mine = (c.staff || []).filter(function (s) { return s.store === store; }), byId = {};
+  mine.forEach(function (s) { byId[s.id] = s; });
+  list.forEach(function (s) {
+    var name = String(s.name || '').trim(); if (!name) return;
+    var id = String(s.id || ''); if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) id = 'p' + Utilities.getUuid().slice(0, 8);
+    byId[id] = { id: id, name: name, code: String(s.code || '').trim(), store: store, active: s.active !== false };
+  });
+  c.staff = keep.concat(Object.keys(byId).map(function (k) { return byId[k]; }));
+  sheet_('Config', null).getRange(1, 1).setValue(JSON.stringify(c));
 }
 
 function unsample_() {

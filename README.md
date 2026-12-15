@@ -6,6 +6,9 @@ A free, one-page web app for retail stores. It works on phones, tablets and desk
 - **Bills & matching**: paste the day's bills from the billing system (bill no, amount, staff name or code, time). Each bill is matched to a walk-in by bill number. The page flags bills with no walk-in tap, sales whose bill isn't in the billing system, and staff mismatches.
 - **Staff conversion**: walk-ins, sales, conversion %, average bill, lost-sale reasons and walk-ins by hour, for each staff member. With the admin login, a store-wise table for all stores, filtered by cluster manager. Copies as CSV for Excel.
 - **Store logins**: each store signs in with its own PIN and sees only its own data. The admin PIN sees all stores and opens Setup. PINs are checked by the Google Sheet script, not in the page.
+- **Staff page**: each store adds its own staff (name and billing code) and switches people inactive when they leave. Staff are never deleted, so past walk-ins keep their names.
+- **Only the admin removes walk-ins**: store logins have no delete or undo, and the script refuses a removal from a store PIN.
+- **Times**: every walk-in records the tap time and the time its outcome was marked, plus the minutes in between. The report shows average minutes per staff member.
 
 Data is saved in a **Google Sheet you own**, and the page is served by a free Google Apps Script in your company Google account. No paid services are used.
 
@@ -23,7 +26,8 @@ The tracker runs as a Google Apps Script web app inside your company Google acco
 
    Choose **New version**, click **Deploy**, and allow the permissions.
 6. **Open the web app URL** (ending in `/exec`). That is the tracker. Bookmark it, or add it to the home screen, on each store's phone or tablet.
-7. **Set up stores, staff and PINs.** Open **Setup** in the tracker:
+7. **Connect your data sheet (optional).** In **Setup → Data sheet**, paste the link of the Google Sheet to save into. Without one, the script creates its own sheet.
+8. **Set up stores, staff and PINs.** Open **Setup** in the tracker:
    - add your stores, or paste a whole list under **Add many stores from a list** (store name, city, sub-zone, cluster manager)
    - add staff, with each person's code from the billing system
    - give each store a PIN and set an admin PIN
