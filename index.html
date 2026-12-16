@@ -95,7 +95,7 @@ td.num,th.num{text-align:right}
 .empty .ctl{justify-content:center;margin-top:14px}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#fff;color:#0b1433;border-radius:12px;padding:8px 8px 8px 16px;display:none;align-items:center;gap:12px;box-shadow:0 8px 30px #0008;z-index:9;max-width:calc(100% - 32px);font-weight:500}
 #toast button{background:#0b1433;color:#fff}
-.srow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1.6fr) auto auto;gap:8px;align-items:center;margin-bottom:8px}
+.srow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.6fr) auto auto;gap:8px;align-items:center;margin-bottom:8px}
 body.locked #nav,body.locked #store,body.locked #date,body.locked #who{display:none}
 body.locked header{position:static}
 .signin{min-height:calc(100vh - 90px);display:grid;place-items:center;padding:24px 0}
@@ -113,7 +113,8 @@ body.locked header{position:static}
 .srow2{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-bottom:8px}
 .chk{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mut);margin:0}
 .chk input{width:22px;min-height:22px}
-@media(max-width:600px){.srow{grid-template-columns:1fr 1fr}.srow input[type=text]:first-child{grid-column:1/-1}}
+.srow.sp{grid-template-columns:minmax(0,2fr) minmax(0,1.6fr) minmax(0,1fr) auto auto}
+@media(max-width:600px){.srow,.srow.sp{grid-template-columns:1fr 1fr;padding-bottom:10px;border-bottom:1px solid var(--line)}.srow.hd{display:none}.srow input[type=text]:first-child{grid-column:1/-1}}
 @media(prefers-reduced-motion:reduce){.tile,.tile.flash{transition:none;animation:none}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
 </style>
@@ -157,6 +158,8 @@ const hm=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes()
 const bkey=n=>'b_'+String(n).trim().toUpperCase().replace(/[^A-Z0-9_-]/g,'_');
 const num=v=>{const n=parseFloat(String(v??'').replace(/[^0-9.\-]/g,''));return isFinite(n)?n:0};
 const LS={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const DESIGS=['Store Manager (SM)','Assistant Store Manager (ASM)','Senior Sales Associate (SSA)','Sales Associate (SA)','Trainee','Cashier','Other'];
+const desigOpts=v=>[...DESIGS,...(v&&!DESIGS.includes(v)?[v]:[])].map(d=>`<option${d===v?' selected':''}>${esc(d)}</option>`).join('');
 const DEF_REASONS=['Just browsing','Price too high','Design not available','Size not available','Will come back','Comparing other stores','Other'];
 const isObj=v=>v&&typeof v==='object'&&!Array.isArray(v);
 function merge(a,b){for(const k in b){if(isObj(b[k])&&isObj(a[k]))a[k]=merge({...a[k]},b[k]);else a[k]=b[k]}return a}
@@ -332,11 +335,11 @@ function vFloor(){
   const d=dayDoc(S.store,S.date),{W}=dayInfo(d),isToday=S.date===today();
   const staff=staffOf(S.store);
   const cnt=id=>{const L=W.filter(w=>(w.s||'-')===id&&w.o!=='x');const s=L.filter(w=>w.o==='sold').length;return{n:L.length,s}};
-  const tile=(id,name,cls)=>{const c=cnt(id);return `<button class="tile ${cls||''}" data-act="tap" data-s="${esc(id)}" ${canWrite()?'':'disabled'} aria-label="Log a walk-in for ${esc(name)}"><span class="plus">+</span><b>${esc(name)}</b><span><span class="n">${c.n}</span><small>${c.s} sold · ${pct(c.s,c.n)} conversion</small></span></button>`};
+  const tile=(id,name,cls,dg)=>{const c=cnt(id);return `<button class="tile ${cls||''}" data-act="tap" data-s="${esc(id)}" ${canWrite()?'':'disabled'} aria-label="Log a walk-in for ${esc(name)}"><span class="plus">+</span><span><b>${esc(name)}</b>${dg?`<small>${esc(dg)}</small>`:''}</span><span><span class="n">${c.n}</span><small>${c.s} sold · ${pct(c.s,c.n)} conversion</small></span></button>`};
   const open=W.filter(w=>w.o==='open'||!w.o),closed=W.filter(w=>w.o&&w.o!=='open').reverse();
   const tot=W.filter(w=>w.o!=='x'),sold=tot.filter(w=>w.o==='sold');
   return `${isToday?'':`<div class="banner">You are viewing <b>${esc(S.date)}</b>. Taps are recorded on that date. <button class="sm" data-act="to-today">Back to today</button></div>`}
-  <div class="tiles">${staff.map(s=>tile(s.id,s.name)).join('')}${tile('-','Unassigned','un')}</div>
+  <div class="tiles">${staff.map(s=>tile(s.id,s.name,'',s.designation)).join('')}${tile('-','Unassigned','un')}</div>
   <p class="hint">Tap your tile each time you start attending a customer. ${tot.length} walk-ins, ${sold.length} sold, ${pct(sold.length,tot.length)} conversion at ${esc(stName(S.store))} ${isToday?'today':'on '+esc(S.date)}.</p>
   <h2>Waiting for an outcome <span class="mut">(${open.length})</span></h2>
   <div class="list">${open.length?open.map(rowOpen).join(''):'<p class="mut">No open walk-ins. Each new tap appears here until it is marked sold, no sale or service.</p>'}</div>
@@ -450,7 +453,7 @@ function vReport(){
   <p class="hint">Stores with no walk-ins recorded in this period show a dash and sit at the bottom.</p>`:''}
   <h3>Conversion by staff</h3>
   <div class="scroll"><table><thead><tr><th>Staff</th><th class="num">Walk-ins</th><th class="num">Sold</th><th>Conversion</th><th class="num">Sales</th><th class="num">Avg bill</th><th class="num">Avg minutes</th><th class="num">No sale</th><th>Top reason lost</th><th class="num">Matched to POS</th><th class="num">Missed taps</th></tr></thead><tbody>
-  ${R.map(r=>`<tr><td><b>${esc(sName(r.id))}</b>${all&&r.id!=='-'?`<br><span class="mut" style="font-size:13px">${esc(stName((S.cfg.staff.find(x=>x.id===r.id)||{}).store))}</span>`:''}</td><td class="num">${r.walk}</td><td class="num">${r.sold}</td><td><div style="display:flex;gap:8px;align-items:center"><b style="width:3em">${pct(r.sold,r.walk)}</b><div class="bar" style="flex:1"><i style="width:${r.walk?Math.round(r.sold*100/r.walk):0}%"></i></div></div></td><td class="num">${inr(r.sales)}</td><td class="num">${r.sold?inr(r.sales/r.sold):'–'}</td><td class="num">${r.mn?Math.round(r.mins/r.mn):'–'}</td><td class="num">${r.lost}</td><td>${topR(r)}</td><td class="num">${r.ver} of ${r.sold}${r.nf?` <span class="badge b-bad">${r.nf} not found</span>`:''}</td><td class="num">${r.missed?`<span class="badge b-warn">${r.missed}</span>`:'0'}</td></tr>`).join('')||'<tr><td colspan="11" class="mut">No data for this period.</td></tr>'}
+  ${R.map(r=>`<tr><td><b>${esc(sName(r.id))}</b>${((S.cfg.staff.find(x=>x.id===r.id)||{}).designation)?`<br><span class="mut" style="font-size:13px">${esc(S.cfg.staff.find(x=>x.id===r.id).designation)}</span>`:''}${all&&r.id!=='-'?`<br><span class="mut" style="font-size:13px">${esc(stName((S.cfg.staff.find(x=>x.id===r.id)||{}).store))}</span>`:''}</td><td class="num">${r.walk}</td><td class="num">${r.sold}</td><td><div style="display:flex;gap:8px;align-items:center"><b style="width:3em">${pct(r.sold,r.walk)}</b><div class="bar" style="flex:1"><i style="width:${r.walk?Math.round(r.sold*100/r.walk):0}%"></i></div></div></td><td class="num">${inr(r.sales)}</td><td class="num">${r.sold?inr(r.sales/r.sold):'–'}</td><td class="num">${r.mn?Math.round(r.mins/r.mn):'–'}</td><td class="num">${r.lost}</td><td>${topR(r)}</td><td class="num">${r.ver} of ${r.sold}${r.nf?` <span class="badge b-bad">${r.nf} not found</span>`:''}</td><td class="num">${r.missed?`<span class="badge b-warn">${r.missed}</span>`:'0'}</td></tr>`).join('')||'<tr><td colspan="11" class="mut">No data for this period.</td></tr>'}
   </tbody></table></div>
   <p class="hint">“Avg minutes” is the time from the tap to marking the outcome. “Matched to POS” counts sales whose bill number was found in the imported bills. “Missed taps” are POS bills by that person with no walk-in recorded.</p>
   <div class="grid2" style="margin-top:8px">
@@ -463,13 +466,13 @@ function vReport(){
 }
 
 function vStaff(){
-  if(!S.sdraft)S.sdraft=S.cfg.staff.filter(s=>s.store===S.store).map(s=>({id:s.id,name:s.name,code:s.code||'',active:s.active!==false}));
+  if(!S.sdraft)S.sdraft=S.cfg.staff.filter(s=>s.store===S.store).map(s=>({id:s.id,name:s.name,code:s.code||'',designation:s.designation||'',active:s.active!==false}));
   const D=S.sdraft;
   return `<h2>Staff at ${esc(stName(S.store))}</h2>
   <p class="mut">Add everyone who attends customers. Each person gets a tile on the Floor screen. The code is what your billing system prints for that person, so imported bills match them. Someone who leaves is switched off, not deleted, so their past walk-ins keep their name.</p>
   <div class="card">
-    <div class="srow mut" style="font-size:13px;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto auto"><span>Name</span><span>Billing code</span><span>Working here</span><span></span></div>
-    ${D.map((s,i)=>`<div class="srow" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto auto"><input type="text" value="${esc(s.name)}" data-sd="name" data-i="${i}" aria-label="Staff name" placeholder="Name"><input type="text" value="${esc(s.code)}" data-sd="code" data-i="${i}" aria-label="Billing code" placeholder="Code"><label class="chk"><input type="checkbox" data-sd="active" data-i="${i}"${s.active!==false?' checked':''}>Active</label>${s.id?'<span></span>':`<button class="ghost sm" data-act="staff-rm" data-i="${i}">Remove</button>`}</div>`).join('')||'<p class="mut">No staff added yet.</p>'}
+    <div class="srow sp mut hd" style="font-size:13px"><span>Name</span><span>Designation</span><span>Billing code</span><span>Working here</span><span></span></div>
+    ${D.map((s,i)=>`<div class="srow sp"><input type="text" value="${esc(s.name)}" data-sd="name" data-i="${i}" aria-label="Staff name" placeholder="Name"><select data-sd="desig" data-i="${i}" aria-label="Designation"><option value="">Designation</option>${desigOpts(s.designation)}</select><input type="text" value="${esc(s.code)}" data-sd="code" data-i="${i}" aria-label="Billing code" placeholder="Code"><label class="chk"><input type="checkbox" data-sd="active" data-i="${i}"${s.active!==false?' checked':''}>Active</label>${s.id?'<span></span>':`<button class="ghost sm" data-act="staff-rm" data-i="${i}">Remove</button>`}</div>`).join('')||'<p class="mut">No staff added yet.</p>'}
     <button data-act="staff-add">Add staff member</button>
   </div>
   <div class="ctl" style="margin-top:16px"><button class="pri" data-act="staff-save">Save staff</button><button class="ghost" data-act="staff-discard">Discard changes</button></div>`;
@@ -496,7 +499,7 @@ function vSetup(){
   </div>
   <div class="card" style="margin-top:16px"><h3 style="margin-top:0">Staff</h3>
    <p class="mut" style="margin-top:0">The code is what your billing system prints for that person, so imported bills can be matched to them.</p>
-   ${D.staff.map((s,i)=>`<div class="srow"><input type="text" value="${esc(s.name)}" data-d="sname" data-i="${i}" aria-label="Staff name" placeholder="Name"><input type="text" value="${esc(s.code||'')}" data-d="scode" data-i="${i}" aria-label="POS code" placeholder="POS code"><select data-d="sstore" data-i="${i}" aria-label="Store">${stOpts(s.store)}</select><label class="chk"><input type="checkbox" data-d="sact" data-i="${i}"${s.active!==false?' checked':''}>Active</label><button class="ghost sm" data-act="rm-staff" data-i="${i}">Remove</button></div>`).join('')}
+   ${D.staff.map((s,i)=>`<div class="srow"><input type="text" value="${esc(s.name)}" data-d="sname" data-i="${i}" aria-label="Staff name" placeholder="Name"><select data-d="sdesig" data-i="${i}" aria-label="Designation"><option value="">Designation</option>${desigOpts(s.designation||'')}</select><input type="text" value="${esc(s.code||'')}" data-d="scode" data-i="${i}" aria-label="POS code" placeholder="POS code"><select data-d="sstore" data-i="${i}" aria-label="Store">${stOpts(s.store)}</select><label class="chk"><input type="checkbox" data-d="sact" data-i="${i}"${s.active!==false?' checked':''}>Active</label><button class="ghost sm" data-act="rm-staff" data-i="${i}">Remove</button></div>`).join('')}
    <button data-act="add-staff" ${D.stores.length?'':'disabled'}>Add staff</button></div>
   <div class="card" style="margin-top:16px"><h3 style="margin-top:0">Store logins</h3>
    <p class="mut" style="margin-top:0">Give each store its own PIN (beside the store name above) and set an admin PIN here. Every device then asks for a login. A device signed in with a store PIN sees only that store and cannot open Setup. The admin PIN sees all stores. Use 6 or more digits. Leave a field blank to keep the current PIN.</p>
@@ -586,11 +589,11 @@ const A={
       toast('Now using the new sheet');render(true)}
     catch(e){toast(e.code==='sheet_not_found'?'Can’t open that sheet. Check the link and that your account can edit it.':errMsg(e))}
   },
-  'staff-add':()=>{S.sdraft.push({id:'',name:'',code:'',active:true});render(true);const L=document.querySelectorAll('[data-sd=name]');if(L.length)L[L.length-1].focus()},
+  'staff-add':()=>{S.sdraft.push({id:'',name:'',code:'',designation:'',active:true});render(true);const L=document.querySelectorAll('[data-sd=name]');if(L.length)L[L.length-1].focus()},
   'staff-rm':el=>{const i=+el.dataset.i;if(S.sdraft[i]&&!S.sdraft[i].id){S.sdraft.splice(i,1);render(true)}},
   'staff-discard':()=>{S.sdraft=null;render(true)},
   'staff-save':async()=>{
-    const list=S.sdraft.map(s=>({id:s.id,name:s.name.trim(),code:(s.code||'').trim(),active:s.active!==false})).filter(s=>s.name);
+    const list=S.sdraft.map(s=>({id:s.id,name:s.name.trim(),code:(s.code||'').trim(),designation:s.designation||'',active:s.active!==false})).filter(s=>s.name);
     const names=list.map(s=>s.name.toLowerCase());if(new Set(names).size!==names.length){toast('Two staff have the same name. Add an initial to tell them apart.');return}
     if(S.mode==='local'){const c=JSON.parse(JSON.stringify(S.cfg));c.staff=c.staff.filter(s=>s.store!==S.store).concat(list.map(s=>({...s,id:s.id||'p'+uid(),store:S.store})));await saveCfg(c);S.sdraft=null;toast('Staff saved');render(true);return}
     try{const j=await api('saveStaff',{store:S.store,staff:list});S.cfg=norm(j.config);S.sdraft=null;toast('Staff saved');render(true)}catch(e){toast(errMsg(e))}
@@ -684,7 +687,7 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{
   const el=e.target,d=el.dataset.d;
-  if(el.dataset.sd&&S.sdraft){const s=S.sdraft[+el.dataset.i];if(s){if(el.dataset.sd==='name')s.name=el.value;if(el.dataset.sd==='code')s.code=el.value}return}
+  if(el.dataset.sd&&S.sdraft){const s=S.sdraft[+el.dataset.i];if(s){if(el.dataset.sd==='name')s.name=el.value;if(el.dataset.sd==='code')s.code=el.value;if(el.dataset.sd==='desig')s.designation=el.value}return}
   if(!d||!S.draft)return;const i=+el.dataset.i;
   if(d==='store')S.draft.stores[i].name=el.value;
   if(d==='scity')S.draft.stores[i].city=el.value;
@@ -692,6 +695,7 @@ document.addEventListener('input',e=>{
   if(d==='scm')S.draft.stores[i].cm=el.value;
   if(d==='sname')S.draft.staff[i].name=el.value;
   if(d==='scode')S.draft.staff[i].code=el.value;
+  if(d==='sdesig')S.draft.staff[i].designation=el.value;
   if(d==='spin')S.draft.stores[i].newpin=el.value.trim();
   if(d==='apin')S.draft.newAdmin=el.value.trim();
   if(d==='allpin')S.draft.allPin=el.value.trim();

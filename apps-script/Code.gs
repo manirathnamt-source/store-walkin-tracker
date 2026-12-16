@@ -213,7 +213,7 @@ function saveConfig_(req) {
   var c = req.config || {};
   var clean = {
     stores: (c.stores || []).map(function (s) { return { id: String(s.id), name: String(s.name), city: String(s.city || ''), zone: String(s.zone || ''), cm: String(s.cm || '') }; }),
-    staff: (c.staff || []).map(function (s) { return { id: String(s.id), name: String(s.name), code: String(s.code || ''), store: String(s.store), active: s.active !== false }; }),
+    staff: (c.staff || []).map(function (s) { return { id: String(s.id), name: String(s.name), code: String(s.code || ''), designation: String(s.designation || ''), store: String(s.store), active: s.active !== false }; }),
     reasons: (c.reasons || []).map(String)
   };
   sheet_('Config', null).getRange(1, 1).setValue(JSON.stringify(clean));
@@ -235,7 +235,7 @@ function saveStaff_(store, list) {
   list.forEach(function (s) {
     var name = String(s.name || '').trim(); if (!name) return;
     var id = String(s.id || ''); if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) id = 'p' + Utilities.getUuid().slice(0, 8);
-    byId[id] = { id: id, name: name, code: String(s.code || '').trim(), store: store, active: s.active !== false };
+    byId[id] = { id: id, name: name, code: String(s.code || '').trim(), designation: String(s.designation || '').trim(), store: store, active: s.active !== false };
   });
   c.staff = keep.concat(Object.keys(byId).map(function (k) { return byId[k]; }));
   sheet_('Config', null).getRange(1, 1).setValue(JSON.stringify(c));
