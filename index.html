@@ -116,6 +116,21 @@ body.locked header{position:static}
 .chk input{width:22px;min-height:22px}
 .srow.sp{grid-template-columns:minmax(0,2fr) minmax(0,1.6fr) minmax(0,1fr) auto auto}
 @media(max-width:600px){.srow,.srow.sp{grid-template-columns:1fr 1fr;padding-bottom:10px;border-bottom:1px solid var(--line)}.srow.hd{display:none}.srow input[type=text]:first-child{grid-column:1/-1}}
+.tile small.sm{display:none}
+@media(max-width:600px){
+  .top{padding-block:8px;gap:8px}h1{font-size:22px}
+  .ctl select,.ctl input[type=date]{min-height:40px;padding:6px 10px;font-size:15px}
+  .top .ctl{width:100%;gap:6px}#store{flex:1 1 52%;max-width:none}#date{flex:1 1 38%}
+  nav a{padding:8px 10px}
+  .tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+  .tile{min-height:84px;padding:9px 10px;border-radius:12px;gap:2px}
+  .tile b{font-size:15px;line-height:1.15;overflow-wrap:anywhere}
+  .tile .n{font-size:24px}
+  .tile small{font-size:12px}
+  .tile small.lg{display:none}.tile small.sm{display:block}
+  .tile .plus{font-size:20px;right:8px;top:4px}
+  .hint{font-size:13px}
+}
 @media(prefers-reduced-motion:reduce){.tile,.tile.flash{transition:none;animation:none}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
 </style>
@@ -341,14 +356,14 @@ function vFloor(){
   const d=dayDoc(S.store,S.date),{W}=dayInfo(d),isToday=S.date===today();
   const staff=staffOf(S.store);
   const cnt=id=>{const L=W.filter(w=>(w.s||'-')===id&&w.o!=='x'&&w.o!=='v');const s=L.filter(w=>w.o==='sold').length;return{n:L.length,s}};
-  const tile=(id,name,cls,dg)=>{const c=cnt(id);return `<button class="tile ${cls||''}" data-act="tap" data-s="${esc(id)}" ${canWrite()?'':'disabled'} aria-label="Log a walk-in for ${esc(name)}"><span class="plus">+</span><span><b>${esc(name)}</b>${dg?`<small>${esc(dg)}</small>`:''}</span><span><span class="n">${c.n}</span><small>${c.s} sold · ${pct(c.s,c.n)} conversion</small></span></button>`};
+  const tile=(id,name,cls,dg)=>{const c=cnt(id);return `<button class="tile ${cls||''}" data-act="tap" data-s="${esc(id)}" ${canWrite()?'':'disabled'} aria-label="Log a walk-in for ${esc(name)}"><span class="plus">+</span><span><b>${esc(name)}</b>${dg?`<small class="lg">${esc(dg)}</small><small class="sm">${esc((dg.match(/\(([A-Z]+)\)/)||[])[1]||dg)}</small>`:''}</span><span><span class="n">${c.n}</span><small class="lg">${c.s} sold · ${pct(c.s,c.n)} conversion</small><small class="sm">${c.s} sold · ${pct(c.s,c.n)}</small></span></button>`};
   const open=W.filter(w=>w.o==='open'||!w.o),closed=W.filter(w=>w.o&&w.o!=='open').reverse();
   const tot=W.filter(w=>w.o!=='x'&&w.o!=='v'),sold=tot.filter(w=>w.o==='sold'),vis=W.filter(w=>w.o==='v');
   const othPanel=S.oth?`<div class="card" style="margin-top:12px"><h3 style="margin-top:0">Others</h3><p class="mut" style="margin-top:0">Record someone who is not a customer. These are kept with their time and left out of conversion.</p>
     <div class="ctl">${OTHERS.map(k=>`<button class="pri" data-act="oth-log" data-k="${esc(k)}" ${canWrite()?'':'disabled'}>${esc(k)}</button>`).join('')}<button data-act="oth-new">New staff</button><button class="ghost" data-act="oth-close">Close</button></div>
     ${S.othNew?`<div class="form" style="margin-top:12px"><div><label for="ns-name">New staff name</label><input id="ns-name" type="text" autocomplete="off" value="${esc(S.nsName||'')}"></div><div><label for="ns-desig">Designation</label><select id="ns-desig"><option value="">Choose</option>${desigOpts(S.nsDesig||'')}</select></div><button class="pri" data-act="oth-addstaff">Add staff</button></div>`:''}</div>`:'';
   return `${isToday?'':`<div class="banner">You are viewing <b>${esc(S.date)}</b>. Taps are recorded on that date. <button class="sm" data-act="to-today">Back to today</button></div>`}
-  <div class="tiles">${staff.map(s=>tile(s.id,s.name,'',s.designation)).join('')}${tile('-','Unassigned','un')}<button class="tile un" data-act="oth-open" aria-label="Others: courier, housekeeping or new staff"><span class="plus">+</span><span><b>Others</b><small>Courier · Housekeeping · New staff</small></span><span><span class="n">${vis.length}</span><small>${OTHERS.map(k=>k+' '+vis.filter(w=>w.r===k).length).join(' · ')}</small></span></button></div>${othPanel}
+  <div class="tiles">${staff.map(s=>tile(s.id,s.name,'',s.designation)).join('')}${tile('-','Unassigned','un')}<button class="tile un" data-act="oth-open" aria-label="Others: courier, housekeeping or new staff"><span class="plus">+</span><span><b>Others</b><small class="lg">Courier · Housekeeping · New staff</small></span><span><span class="n">${vis.length}</span><small class="lg">${OTHERS.map(k=>k+' '+vis.filter(w=>w.r===k).length).join(' · ')}</small><small class="sm">${OTHERS.map(k=>k[0]+' '+vis.filter(w=>w.r===k).length).join(' · ')}</small></span></button></div>${othPanel}
   <p class="hint">Tap your tile each time you start attending a customer. Wrong person? Change the name on the walk-in below. ${tot.length} walk-ins, ${sold.length} sold, ${pct(sold.length,tot.length)} conversion at ${esc(stName(S.store))} ${isToday?'today':'on '+esc(S.date)}.</p>
   <h2>Waiting for an outcome <span class="mut">(${open.length})</span></h2>
   <div class="list">${open.length?open.map(rowOpen).join(''):'<p class="mut">No open walk-ins. Each new tap appears here until it is marked sold, no sale or service.</p>'}</div>
