@@ -94,6 +94,16 @@ td.num,th.num{text-align:right}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#fff;color:#0b1433;border-radius:12px;padding:8px 8px 8px 16px;display:none;align-items:center;gap:12px;box-shadow:0 8px 30px #0008;z-index:9;max-width:calc(100% - 32px);font-weight:500}
 #toast button{background:#0b1433;color:#fff}
 .srow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1.6fr) auto auto;gap:8px;align-items:center;margin-bottom:8px}
+body.locked #nav,body.locked #store,body.locked #date,body.locked #who{display:none}
+body.locked header{position:static}
+.signin{min-height:calc(100vh - 90px);display:grid;place-items:center;padding:24px 0}
+.signin .login{margin:0;width:100%}
+.signin h2{font-size:clamp(26px,5vw,34px);margin:0 0 6px}
+.signin .sub{color:var(--mut);margin:0 0 22px}
+.signin select,.signin input{min-height:52px;font-size:18px}
+.signin input#lg-pin{letter-spacing:.3em}
+.signin .pinrow{display:grid;grid-template-columns:1fr auto;gap:8px}
+.signin button.pri{min-height:52px;font-size:18px}
 .login{max-width:420px;margin:40px auto;background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:24px}.login>div{margin-bottom:14px}
 .strow{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:center;margin-bottom:8px}
 .strow input{min-height:40px;padding:6px 10px}
@@ -107,7 +117,7 @@ td.num,th.num{text-align:right}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
-<body>
+<body class="locked">
 <header>
   <div class="wrap top">
     <h1>Walk-in tracker</h1>
@@ -258,6 +268,7 @@ $('#tbtn').addEventListener('click',()=>{if(tfn)tfn();$('#toast').style.display=
 
 /* ---------- render ---------- */
 function header(){
+  document.body.classList.toggle('locked',!S.cfgLoaded||(secured()&&!loginOk()));
   const ls=lockStore(),st=ls?stores().filter(s=>s.id===ls):stores();
   if(ls)S.store=ls;
   $('#store').disabled=!!ls;
@@ -279,7 +290,7 @@ function render(force){
   if(!force&&S.view==='staff'&&S.sdraft)return;
   S.dirty=false;
   if(S.mode==='sheet'&&S.cfg){const k=JSON.stringify(scope())+(S.login&&S.login.ok?1:0);if(k!==lastScope){lastScope=k;pull()}}
-  if(!S.cfgLoaded){m.innerHTML='<p class="hint" style="margin-top:24px">Loading stores and staff…</p>';return}
+  if(!S.cfgLoaded){m.innerHTML='<div class="signin"><p class="hint">Loading…</p></div>';return}
   if(secured()&&!loginOk()){m.innerHTML=vLogin();return}
   if(S.view==='setup'&&!isAdmin()){location.hash='floor';return}
   if(S.view==='setup'){m.innerHTML=vSetup();return}
@@ -289,12 +300,16 @@ function render(force){
 $('#main').addEventListener('focusout',()=>setTimeout(()=>{if(S.dirty&&!$('#main').contains(document.activeElement))render()},50));
 
 function vLogin(){
-  const L=stores().filter(s=>s.pin||s.hasPin);
-  return `<form class="login" id="f-login"><h2 style="margin-top:0">Sign in to your store</h2>
-  <div><label for="lg-st">Store</label><select id="lg-st">${L.map(s=>`<option value="${esc(s.id)}"${s.id===S.store?' selected':''}>${esc(s.name)}</option>`).join('')}<option value="admin">Admin (all stores)</option></select></div>
-  <div><label for="lg-pin">PIN</label><input id="lg-pin" type="password" inputmode="numeric" autocomplete="current-password"></div>
+  const L=stores().filter(s=>s.pin||s.hasPin),zs=[...new Set(L.map(s=>s.zone||''))];
+  const opt=s=>`<option value="${esc(s.id)}"${s.id===S.store?' selected':''}>${esc(s.name)}</option>`;
+  const opts=zs.length>1?zs.map(z=>`<optgroup label="${esc(z||'Other')}">${L.filter(s=>(s.zone||'')===z).map(opt).join('')}</optgroup>`).join(''):L.map(opt).join('');
+  const known=L.some(s=>s.id===S.store);
+  return `<div class="signin"><form class="login" id="f-login" autocomplete="off">
+  <h2>Sign in</h2><p class="sub">Choose your store and enter its PIN.</p>
+  <div><label for="lg-st">Store</label><select id="lg-st" required>${known?'':'<option value="" selected disabled>Choose your store</option>'}${opts}<optgroup label="Managers"><option value="admin">Admin (all stores)</option></optgroup></select></div>
+  <div><label for="lg-pin">PIN</label><div class="pinrow"><input id="lg-pin" type="password" inputmode="numeric" autocomplete="current-password" required><button type="button" class="ghost" data-act="showpin" aria-label="Show PIN">Show</button></div></div>
   <button class="pri" type="submit" style="width:100%">Sign in</button>
-  <p class="hint">This device stays signed in until someone logs out.</p></form>`;
+  <p class="hint">This device stays signed in until someone taps Log out.</p></form></div>`;
 }
 function vEmpty(){
   return `<div class="empty"><h2 style="margin-top:0">Add your stores and staff to start</h2>
@@ -489,8 +504,9 @@ function addWalk(staff,t,extra){
 const A={
   connect:()=>{const u=$('#apiurl').value.trim();if(!/^https:\/\/script\.google\.com\/(a\/macros\/[A-Za-z0-9.-]+|macros)\/s\/[A-Za-z0-9_-]+\/exec$/.test(u)){toast('That doesn’t look like an Apps Script web app URL ending in /exec');return}LS.set('wit-api',u);location.reload()},
   disconnect:()=>{try{localStorage.removeItem('wit-api')}catch(e){}location.reload()},
+  showpin:el=>{const i=$('#lg-pin');const show=i.type==='password';i.type=show?'text':'password';el.textContent=show?'Hide':'Show'},
   login:async()=>{
-    const sel=$('#lg-st').value,pin=$('#lg-pin').value.trim();if(!pin){toast('Enter the PIN');return}
+    const sel=$('#lg-st').value,pin=$('#lg-pin').value.trim();if(!sel){toast('Choose your store');return}if(!pin){toast('Enter the PIN');return}
     if(S.mode==='sheet'){
       S.login={role:sel==='admin'?'admin':'store',store:sel==='admin'?null:sel,pin};
       try{const j=await api('login');S.login.ok=true;S.cfg=norm(j.config);LS.set('wit-login',S.login)}
