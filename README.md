@@ -2,6 +2,8 @@
 
 A free, one-page web app for retail stores. It works on phones, tablets and desktops.
 
+**Team link: https://manirathnamt-source.github.io/walkins** (forwards to the live tracker; needs a kushals.com Google sign-in, then the store PIN).
+
 - **Floor**: staff tap their own tile each time they start attending a customer. Each walk-in is then marked *Sold* (with bill number and amount), *No sale* (with a reason) or *Service only* (left out of conversion).
 - **Bills & matching**: paste the day's bills from the billing system (bill no, amount, staff name or code, time). Each bill is matched to a walk-in by bill number. The page flags bills with no walk-in tap, sales whose bill isn't in the billing system, and staff mismatches.
 - **Staff conversion**: walk-ins, sales, conversion %, average bill, lost-sale reasons and walk-ins by hour, for each staff member. With the admin login, a store-wise table for all stores, filtered by cluster manager. Copies as CSV for Excel.
@@ -49,7 +51,7 @@ The tracker runs as a Google Apps Script web app inside your company Google acco
    SCRIPT_ID is in Apps Script under Project Settings. DEPLOYMENT_ID is the part of the web app URL between `/s/` and `/exec`. SHEET_ID is the part of the data sheet's URL after `/d/`.
 3. Every time: `node scripts/deploy.js`. It pushes `apps-script/Code.gs`, `index.html` (as Index) and the manifest, makes a new version and moves the live deployment to it. The URL stays the same.
 
-The GitHub Pages copy is only a demo. It has no shared storage and keeps data in the browser.
+The GitHub Pages address (manirathnamt-source.github.io/walkins) is a short link: it forwards to the live tracker.
 
 ## Day-to-day use
 
