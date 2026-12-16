@@ -270,7 +270,7 @@ $('#tbtn').addEventListener('click',()=>{if(tfn)tfn();$('#toast').style.display=
 
 /* ---------- render ---------- */
 function header(){
-  document.body.classList.toggle('locked',!S.cfgLoaded||(secured()&&!loginOk()));
+  document.body.classList.toggle('locked',!S.cfgLoaded||(S.mode==='sheet'&&S.cfg&&!S.cfg.secured)||(secured()&&!loginOk()));
   const ls=lockStore(),st=ls?stores().filter(s=>s.id===ls):stores();
   if(ls)S.store=ls;
   $('#store').disabled=!!ls;
@@ -293,6 +293,7 @@ function render(force){
   S.dirty=false;
   if(S.mode==='sheet'&&S.cfg){const k=JSON.stringify(scope())+(S.login&&S.login.ok?1:0);if(k!==lastScope){lastScope=k;pull()}}
   if(!S.cfgLoaded){m.innerHTML='<div class="signin"><p class="hint">Loading…</p></div>';return}
+  if(S.mode==='sheet'&&S.cfg&&!S.cfg.secured){m.innerHTML=vFirst();return}
   if(secured()&&!loginOk()){m.innerHTML=vLogin();return}
   if(S.view==='setup'&&!isAdmin()){location.hash='floor';return}
   if(S.view==='setup'){m.innerHTML=vSetup();return}
@@ -301,6 +302,14 @@ function render(force){
 }
 $('#main').addEventListener('focusout',()=>setTimeout(()=>{if(S.dirty&&!$('#main').contains(document.activeElement))render()},50));
 
+function vFirst(){
+  return `<div class="signin"><form class="login" id="f-first" autocomplete="off">
+  <h2>Create the admin PIN</h2><p class="sub">The tracker has no logins yet. Create the admin PIN now. After that, everyone who opens the link gets the sign-in page.</p>
+  <div><label for="fa-pin">Admin PIN (6 digits or more)</label><input id="fa-pin" type="password" inputmode="numeric" autocomplete="new-password" required minlength="4"></div>
+  <div><label for="fa-pin2">Type it again</label><input id="fa-pin2" type="password" inputmode="numeric" autocomplete="new-password" required></div>
+  <button class="pri" type="submit" style="width:100%">Create admin PIN</button>
+  <p class="hint">Keep this PIN for managers. You set each store's PIN next, in Setup.</p></form></div>`;
+}
 function vLogin(){
   const L=stores().filter(s=>s.pin||s.hasPin),zs=[...new Set(L.map(s=>s.zone||''))];
   const opt=s=>`<option value="${esc(s.id)}"${s.id===S.store?' selected':''}>${esc(s.name)}</option>`;
@@ -687,6 +696,14 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('submit',e=>{
   e.preventDefault();if(e.target.id==='f-login'){A.login();return}
+  if(e.target.id==='f-first'){
+    const a=$('#fa-pin').value.trim(),b=$('#fa-pin2').value.trim();
+    if(!/^\d{4,}$/.test(a)){toast('Use at least 4 digits, numbers only');return}
+    if(a!==b){toast('The two PINs don’t match');$('#fa-pin2').value='';return}
+    const c=S.cfg,cfg={stores:c.stores.map(st=>({id:st.id,name:st.name,city:st.city||'',zone:st.zone||'',cm:st.cm||''})),staff:c.staff,reasons:c.reasons};
+    api('saveConfig',{config:cfg,adminPin:a}).then(j=>{S.cfg=norm(j.config);S.login={role:'admin',store:null,pin:a,ok:true};LS.set('wit-login',S.login);document.activeElement.blur();toast('Admin PIN created. Now set a PIN for each store.');location.hash='setup';render(true)},e=>toast(errMsg(e)));
+    return;
+  }
   if(!canWrite()){toast('Not connected yet');return}
   if(e.target.id==='f-paste'){
     const lines=$('#pastebox').value.split(/\r?\n/).map(l=>l.trim()).filter(Boolean),upd={};let n=0;
