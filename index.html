@@ -349,7 +349,7 @@ function vFloor(){
     ${S.othNew?`<div class="form" style="margin-top:12px"><div><label for="ns-name">New staff name</label><input id="ns-name" type="text" autocomplete="off" value="${esc(S.nsName||'')}"></div><div><label for="ns-desig">Designation</label><select id="ns-desig"><option value="">Choose</option>${desigOpts(S.nsDesig||'')}</select></div><button class="pri" data-act="oth-addstaff">Add staff</button></div>`:''}</div>`:'';
   return `${isToday?'':`<div class="banner">You are viewing <b>${esc(S.date)}</b>. Taps are recorded on that date. <button class="sm" data-act="to-today">Back to today</button></div>`}
   <div class="tiles">${staff.map(s=>tile(s.id,s.name,'',s.designation)).join('')}${tile('-','Unassigned','un')}<button class="tile un" data-act="oth-open" aria-label="Others: courier, housekeeping or new staff"><span class="plus">+</span><span><b>Others</b><small>Courier · Housekeeping · New staff</small></span><span><span class="n">${vis.length}</span><small>${OTHERS.map(k=>k+' '+vis.filter(w=>w.r===k).length).join(' · ')}</small></span></button></div>${othPanel}
-  <p class="hint">Tap your tile each time you start attending a customer. ${tot.length} walk-ins, ${sold.length} sold, ${pct(sold.length,tot.length)} conversion at ${esc(stName(S.store))} ${isToday?'today':'on '+esc(S.date)}.</p>
+  <p class="hint">Tap your tile each time you start attending a customer. Wrong person? Change the name on the walk-in below. ${tot.length} walk-ins, ${sold.length} sold, ${pct(sold.length,tot.length)} conversion at ${esc(stName(S.store))} ${isToday?'today':'on '+esc(S.date)}.</p>
   <h2>Waiting for an outcome <span class="mut">(${open.length})</span></h2>
   <div class="list">${open.length?open.map(rowOpen).join(''):'<p class="mut">No open walk-ins. Each new tap appears here until it is marked sold, no sale or service.</p>'}</div>
   <h3>Closed ${isToday?'today':''} (${closed.length})</h3>
@@ -357,7 +357,7 @@ function vFloor(){
 }
 function staffSel(cur,act,id){
   const L=staffOf(S.store);if(cur&&cur!=='-'&&!L.find(s=>s.id===cur))L.push({id:cur,name:sName(cur)});
-  return `<select data-act="${act}" data-w="${esc(id)}" aria-label="Staff">${L.map(s=>`<option value="${esc(s.id)}"${s.id===cur?' selected':''}>${esc(s.name)}</option>`).join('')}<option value="-"${!cur||cur==='-'?' selected':''}>Unassigned</option></select>`;
+  return `<select data-act="${act}" data-w="${esc(id)}" aria-label="Change staff for this walk-in" title="Change staff">${L.map(s=>`<option value="${esc(s.id)}"${s.id===cur?' selected':''}>${esc(s.name)}</option>`).join('')}<option value="-"${!cur||cur==='-'?' selected':''}>Unassigned</option></select>`;
 }
 function rowOpen(w){
   const e=S.exp&&S.exp.id===w.id?S.exp.mode:null;
@@ -372,7 +372,7 @@ function rowClosed(w){
    :w.o==='lost'?`<span class="badge b-lost">No sale</span> ${esc(w.r||'')}`:w.o==='v'?`<span class="badge b-x">${esc(w.r||'Other')}</span>`:'<span class="badge b-x">Service only</span>';
   if(w.o==='v')return `<div class="row"><span class="t">${hm(w.t)}</span><b>Others</b><span>${o}</span>${isAdmin()?`<div class="acts"><button class="ghost sm" data-act="del" data-w="${w.id}" aria-label="Remove entry">✕</button></div>`:''}</div>`;
   const tk=w.ct?`<span class="mut" style="font-size:14px">marked ${hm(w.ct)} · ${Math.max(0,Math.round((w.ct-w.t)/60000))} min</span>`:'';
-  return `<div class="row"><span class="t">${hm(w.t)}</span><b>${esc(sName(w.s))}</b><span>${o}</span>${tk}<div class="acts"><button class="ghost sm" data-act="reopen" data-w="${w.id}">Reopen</button></div></div>`;
+  return `<div class="row"><span class="t">${hm(w.t)}</span>${staffSel(w.s,'reassign',w.id)}<span>${o}</span>${tk}<div class="acts"><button class="ghost sm" data-act="reopen" data-w="${w.id}">Reopen</button></div></div>`;
 }
 
 function vBills(){
@@ -710,7 +710,7 @@ document.addEventListener('change',e=>{
   if(el.id==='store'){S.store=el.value;LS.set('wit-store',S.store);S.exp=null;S.sdraft=null;render(true);return}
   if(el.id==='date'){if(el.value){S.date=el.value>today()?today():el.value;subDays(S.date<firstOfPrevMonth()?S.date:firstOfPrevMonth())}S.exp=null;render(true);return}
   const a=el.dataset.act,d=el.dataset.d;
-  if(a==='reassign'){patch(S.store,S.date,{w:{[el.dataset.w]:{s:el.value}}});el.blur();return}
+  if(a==='reassign'){patch(S.store,S.date,{w:{[el.dataset.w]:{s:el.value}}});el.blur();toast('Walk-in moved to '+sName(el.value));return}
   if(a==='link'&&el.value){const b=dayDoc(S.store,S.date).b[el.dataset.b];if(b)patch(S.store,S.date,{w:{[el.value]:{o:'sold',b:b.n,a:num(b.a),r:''}}});el.blur();return}
   if(a==='rfrom'||a==='rto'){const f=$('#r-from').value,t=$('#r-to').value;if(f&&t){S.range={from:f<=t?f:t,to:f<=t?t:f,k:''};el.blur();render(true)}return}
   if(a==='rstore'){S.rstore=el.value;el.blur();render(true);return}
