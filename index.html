@@ -500,6 +500,7 @@ function vSetup(){
    <button data-act="add-staff" ${D.stores.length?'':'disabled'}>Add staff</button></div>
   <div class="card" style="margin-top:16px"><h3 style="margin-top:0">Store logins</h3>
    <p class="mut" style="margin-top:0">Give each store its own PIN (beside the store name above) and set an admin PIN here. Every device then asks for a login. A device signed in with a store PIN sees only that store and cannot open Setup. The admin PIN sees all stores. Use 6 or more digits. Leave a field blank to keep the current PIN.</p>
+   <div class="form" style="margin-bottom:12px"><div style="grid-column:1/-1"><label for="allpin">Same PIN for every store (optional)</label><input id="allpin" type="password" inputmode="numeric" autocomplete="new-password" data-d="allpin" placeholder="Type once, then Save setup"></div></div>
    <div class="form"><div><label for="apin">Admin PIN ${D.adminPin||D.secured?'(set)':'(not set)'}</label><input id="apin" type="password" inputmode="numeric" autocomplete="new-password" data-d="apin" placeholder="${D.adminPin||D.secured?'Change admin PIN':'Set admin PIN'}"></div>${D.adminPin||D.secured?'<button class="ghost" data-act="nopins">Turn off logins</button>':''}</div></div>
   <div class="ctl" style="margin-top:16px"><button class="pri" data-act="save-cfg">Save setup</button><button class="ghost" data-act="discard">Discard changes</button></div>
   <h3>Sample data</h3>
@@ -611,6 +612,7 @@ const A={
     const D=S.draft;D.stores=D.stores.filter(s=>s.name.trim());D.staff=D.staff.filter(s=>s.name.trim()&&D.stores.find(x=>x.id===s.store));
     D.stores.forEach(s=>s.name=s.name.trim());D.staff.forEach(s=>{s.name=s.name.trim();s.code=(s.code||'').trim()});
     if(!D.reasons.length)D.reasons=DEF_REASONS;
+    if(D.allPin){if(!/^\d{4,}$/.test(D.allPin)){toast('The store PIN needs at least 4 digits, numbers only');return}D.stores.forEach(st=>{st.newpin=D.allPin});delete D.allPin}
     if(S.mode==='sheet'){
       const pins={};for(const st of D.stores){if(st.newpin){if(st.newpin.length<4){toast('A PIN needs at least 4 digits');return}pins[st.id]=st.newpin}}
       if(D.newAdmin&&D.newAdmin.length<4){toast('A PIN needs at least 4 digits');return}
@@ -692,6 +694,7 @@ document.addEventListener('input',e=>{
   if(d==='scode')S.draft.staff[i].code=el.value;
   if(d==='spin')S.draft.stores[i].newpin=el.value.trim();
   if(d==='apin')S.draft.newAdmin=el.value.trim();
+  if(d==='allpin')S.draft.allPin=el.value.trim();
   if(d==='reasons')S.draft.reasons=el.value.split('\n').map(x=>x.trim()).filter(Boolean);
 });
 document.addEventListener('submit',e=>{
