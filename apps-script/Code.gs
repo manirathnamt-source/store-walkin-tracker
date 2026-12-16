@@ -263,7 +263,11 @@ function saveStaff_(store, list) {
   mine.forEach(function (s) { byId[s.id] = s; });
   list.forEach(function (s) {
     var name = String(s.name || '').trim(); if (!name) return;
-    var id = String(s.id || ''); if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) id = 'p' + Utilities.getUuid().slice(0, 8);
+    var id = String(s.id || '');
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) {   // a new person: reuse an existing entry with the same name (a double tap on Save)
+      var same = Object.keys(byId).filter(function (k) { return !byId[k].removed && String(byId[k].name).toLowerCase() === name.toLowerCase(); })[0];
+      id = same || 'p' + Utilities.getUuid().slice(0, 8);
+    }
     byId[id] = { id: id, name: name, code: String(s.code || '').trim(), designation: String(s.designation || '').trim(), store: store, active: s.active !== false, removed: s.removed === true };
   });
   c.staff = keep.concat(Object.keys(byId).map(function (k) { return byId[k]; }));

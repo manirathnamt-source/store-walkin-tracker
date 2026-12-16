@@ -611,7 +611,8 @@ const A={
     const t=S.date===today()?d.getTime():new Date(dd.getFullYear(),dd.getMonth(),dd.getDate(),d.getHours(),d.getMinutes()).getTime();
     addWalk('-',t,{o:'v',r:k,ct:t});toast(`${k} recorded at ${hm(t)}`);
   },
-  'oth-addstaff':async()=>{
+  'oth-addstaff':async el=>{if(S.busy)return;S.busy=true;try{await A._othAdd(el)}finally{S.busy=false}},
+  _othAdd:async()=>{
     const name=$('#ns-name').value.trim(),desig=$('#ns-desig').value;if(!name){toast('Type the new staff member’s name');return}
     if(S.cfg.staff.some(s=>s.store===S.store&&!s.removed&&s.name.toLowerCase()===name.toLowerCase())){toast(`${name} is already on the list`);return}
     const rec={id:'',name,code:'',designation:desig,active:true};
@@ -626,7 +627,8 @@ const A={
   'staff-add':()=>{S.sdraft.push({id:'',name:'',code:'',designation:'',active:true});render(true);const L=document.querySelectorAll('[data-sd=name]');if(L.length)L[L.length-1].focus()},
   'staff-rm':el=>{const i=+el.dataset.i,s=S.sdraft[i];if(!s)return;if(!s.id){S.sdraft.splice(i,1);render(true);return}s.removed=true;render(true);toast(`${s.name||'Staff member'} will be removed when you click Save staff`,'Undo',()=>{s.removed=false;render(true)})},
   'staff-discard':()=>{S.sdraft=null;render(true)},
-  'staff-save':async()=>{
+  'staff-save':async el=>{if(S.busy)return;S.busy=true;try{await A._staffSave(el)}finally{S.busy=false}},
+  _staffSave:async()=>{
     const list=S.sdraft.map(s=>({id:s.id,name:s.name.trim(),code:(s.code||'').trim(),designation:s.designation||'',active:s.active!==false,removed:!!s.removed})).filter(s=>s.name);
     const names=list.filter(s=>!s.removed).map(s=>s.name.toLowerCase());if(new Set(names).size!==names.length){toast('Two staff have the same name. Add an initial to tell them apart.');return}
     if(S.mode==='local'){const c=JSON.parse(JSON.stringify(S.cfg));c.staff=c.staff.filter(s=>s.store!==S.store||(s.removed&&!list.some(x=>x.id===s.id))).concat(list.map(s=>({...s,id:s.id||'p'+uid(),store:S.store})));await saveCfg(c);S.sdraft=null;toast('Staff saved');render(true);return}
