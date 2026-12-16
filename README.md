@@ -2,7 +2,7 @@
 
 A free, one-page web app for retail stores. It works on phones, tablets and desktops.
 
-**Team link: https://manirathnamt-source.github.io/walkins** (forwards to the live tracker; needs a kushals.com Google sign-in, then the store PIN).
+**Team link: https://manirathnamt-source.github.io/walkins** (forwards to the live tracker; no Google sign-in; the store or admin PIN protects the data).
 
 - **Floor**: staff tap their own tile each time they start attending a customer. Each walk-in is then marked *Sold* (with bill number and amount), *No sale* (with a reason) or *Service only* (left out of conversion).
 - **Bills & matching**: paste the day's bills from the billing system (bill no, amount, staff name or code, time). Each bill is matched to a walk-in by bill number. The page flags bills with no walk-in tap, sales whose bill isn't in the billing system, and staff mismatches.
@@ -24,7 +24,7 @@ The tracker runs as a Google Apps Script web app inside your company Google acco
 4. **Set the time zone.** Open **Project Settings** (gear icon) and set the time zone to your stores' zone (for example *(GMT+05:30) India Standard Time*).
 5. **Deploy.** Click **Deploy → New deployment** (or **Manage deployments → Edit** if you already deployed). Choose **Web app** and set:
    - *Execute as*: **Me**
-   - *Who has access*: **Anyone within your organization**
+   - *Who has access*: **Anyone** (no Google sign-in; the PINs protect the data), or **Anyone within your organization** to also require a company Google sign-in. The setting lives in `apps-script/appsscript.json`
 
    Choose **New version**, click **Deploy**, and allow the permissions.
 6. **Open the web app URL** (ending in `/exec`). That is the tracker. Bookmark it, or add it to the home screen, on each store's phone or tablet.
