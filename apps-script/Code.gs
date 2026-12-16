@@ -86,6 +86,70 @@ function date_(v) {
   if ((m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/))) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + pad2_(m[2]) + '-' + pad2_(m[1]);
   return '';
 }
+/** Sales data tab columns, as in the bill-wise sales summary report (0-based). */
+var SALES_COL = { store: 0, date: 1, bill: 2, batch: 3, barcode: 4, totalQty: 10, itemAmt: 13, netBill: 16, staff: 17, time: 18 };
+var SALES_TTL = 300;   // seconds the indexed sales are reused before the tab is read again
+
+/** "09:32:10 PM", "21:32" or a time cell to "21:32". */
+function time24_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, tz_(), 'HH:mm');
+  var m = String(v || '').trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?/);
+  if (!m) return '';
+  var h = Number(m[1]);
+  if (m[3]) { var pm = /p/i.test(m[3]); if (h === 12) h = pm ? 12 : 0; else if (pm) h += 12; }
+  return pad2_(h) + ':' + m[2];
+}
+function datesBetween_(from, to) {
+  var out = [], d = new Date(from + 'T12:00:00'), end = new Date(to + 'T12:00:00');
+  if (isNaN(d) || isNaN(end)) return out;
+  for (var n = 0; d <= end && n < 400; n++) { out.push(Utilities.formatDate(d, 'UTC', 'yyyy-MM-dd')); d = new Date(d.getTime() + 86400000); }
+  return out;
+}
+/** Reads the Sales data tab once, groups item rows into bills, and caches them per store and day. */
+function buildSales_(cache) {
+  var sh = book_().getSheetByName('Sales data'), groups = {}, seen = {};
+  if (sh) {
+    var ids = storeIndex_(), C = SALES_COL;
+    rows_(sh).forEach(function (r) {
+      var billNo = String(r[C.bill] === undefined ? '' : r[C.bill]).trim();
+      if (!billNo || /^bill\s*number$/i.test(billNo)) return;          // header rows pasted again
+      var st = ids[norm_(r[C.store])], dt = date_(r[C.date]);
+      if (!st || !dt) return;                                           // the TOTAL row, unknown stores
+      var g = groups[st + '|' + dt] || (groups[st + '|' + dt] = {});
+      var key = 'b_' + billNo.toUpperCase().replace(/[^A-Z0-9_-]/g, '_');
+      var b = g[key] || (g[key] = { n: billNo, a: num_(r[C.netBill]), s: String(r[C.staff] === undefined ? '' : r[C.staff]).trim(), tm: time24_(r[C.time]), q: 0, pos: true });
+      var item = st + key + '|' + r[C.batch] + '|' + r[C.barcode] + '|' + r[C.totalQty] + '|' + r[C.itemAmt];
+      if (!seen[item]) { seen[item] = 1; b.q += num_(r[C.totalQty]); }   // the same report pasted twice counts once
+    });
+  }
+  var put = {};
+  Object.keys(groups).forEach(function (p) {
+    var g = groups[p];
+    Object.keys(g).forEach(function (k) { if (!(g[k].a > 0)) delete g[k]; });   // a pure return is not a sale
+    put['S|' + p] = JSON.stringify(g);
+  });
+  var keys = Object.keys(put);
+  for (var i = 0; i < keys.length; i += 200) {
+    var part = {}; keys.slice(i, i + 200).forEach(function (k) { part[k] = put[k]; });
+    cache.putAll(part, SALES_TTL + 60);
+  }
+  cache.put('S|built', String(Date.now()), SALES_TTL);
+  return put;
+}
+/** Bills from the Sales data tab for "store|yyyy-mm-dd" pairs: { pair: { billKey: bill } }. */
+function salesFor_(pairs) {
+  var cache = CacheService.getScriptCache(), out = {}, got;
+  if (!cache.get('S|built')) got = buildSales_(cache);
+  else {
+    got = {};
+    for (var i = 0; i < pairs.length; i += 500) {
+      var part = cache.getAll(pairs.slice(i, i + 500).map(function (p) { return 'S|' + p; }));
+      Object.keys(part).forEach(function (k) { got[k] = part[k]; });
+    }
+  }
+  pairs.forEach(function (p) { var v = got['S|' + p]; if (v) out[p] = JSON.parse(v); });
+  return out;
+}
 function d_(v) { return v instanceof Date ? Utilities.formatDate(v, tz_(), 'yyyy-MM-dd') : String(v); }
 function t_(v) { return v instanceof Date ? Utilities.formatDate(v, tz_(), 'HH:mm') : String(v); }
 
@@ -133,6 +197,7 @@ function handle_(req) {
   if (req.action === 'bulk') return locked_(function () { (req.items || []).forEach(function (i) { patch_(i.store, i.date, i.obj || {}, !!i.sample); }); return { ok: true }; });
   if (req.action === 'saveConfig') return locked_(function () { saveConfig_(req); return { ok: true, config: publicConfig_() }; });
   if (req.action === 'info') return { ok: true, sheetUrl: book_().getUrl() };
+  if (req.action === 'refreshSales') { CacheService.getScriptCache().remove('S|built'); return { ok: true }; }
   if (req.action === 'setSheet') {
     var m = String(req.url || '').match(/\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/) || String(req.url || '').match(/^([A-Za-z0-9_-]{20,})$/);
     if (!m) return { ok: false, error: 'bad_sheet_link' };
@@ -172,18 +237,15 @@ function days_(req, w) {
     d.b[String(r[0])] = { n: String(r[3]), a: Number(r[4]) || 0, s: String(r[5] || ''), tm: t_(r[6]) };
     if (r[8] === true) d.sample = true;
   });
-  // Bills pasted from the billing system into the "Sales data" tab. They take the place of bills entered in the app.
-  var sales = book_().getSheetByName('Sales data');
-  if (sales) {
-    var ids = storeIndex_();
-    rows_(sales).forEach(function (r) {
-      var billNo = String(r[2] === undefined ? '' : r[2]).trim(); if (!billNo) return;
-      var dt = date_(r[0]), st = ids[norm_(r[1])];
-      if (!dt || !st || !keep(st, dt)) return;
-      var key = 'b_' + billNo.toUpperCase().replace(/[^A-Z0-9_-]/g, '_');
-      doc(st, dt).b[key] = { n: billNo, a: num_(r[5]), s: String(r[4] || '').trim(), tm: t_(r[3]).slice(0, 5), q: num_(r[6]), pos: true };
-    });
-  }
+  // Bills from the "Sales data" tab (the billing system's bill-wise sales report, pasted as is).
+  // They take the place of bills entered in the app. Read through a cache; see salesFor_().
+  var pairs = [], stIds = store === 'all' ? (config_().stores || []).map(function (s) { return s.id; }) : [store];
+  datesBetween_(from, to).forEach(function (dt) { stIds.forEach(function (st) { pairs.push(st + '|' + dt); }); });
+  var sb = salesFor_(pairs);
+  Object.keys(sb).forEach(function (p) {
+    var i = p.indexOf('|'), st = p.slice(0, i), dt = p.slice(i + 1), bills = sb[p], d = doc(st, dt);
+    Object.keys(bills).forEach(function (k) { d.b[k] = bills[k]; });
+  });
   return m;
 }
 

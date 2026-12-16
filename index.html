@@ -474,7 +474,7 @@ function vReport(dash){
     <div class="kpi"><span>Average bill</span><b>${tot.sold?inr(tot.sales/tot.sold):'–'}</b></div>
     <div class="kpi lo"><span>POS bills with a tap</span><b>${pct(tot.matched,tot.bills)}</b></div>
   </div>
-  <p class="hint">Conversion is bills ÷ customer walk-ins. Bills come from the Sales data tab in the Google Sheet; on days with no sales data, from sales marked on the Floor. Service-only visits (${tot.svc}) are left out${tot.vis?`, and so are others (${Object.entries(tot.vis).map(([k,n])=>esc(k)+' '+n).join(', ')})`:''}. ${tot.open?`${tot.open} walk-ins still have no outcome and count as not sold.`:''} ${tot.missed?`${tot.missed} POS bills had no walk-in tap, so real walk-ins were higher than counted.`:''}</p>
+  <p class="hint">Conversion is bills ÷ customer walk-ins. Bills come from the Sales data tab in the Google Sheet (one bill per bill number; return-only bills are left out); on days with no sales data, from sales marked on the Floor. Service-only visits (${tot.svc}) are left out${tot.vis?`, and so are others (${Object.entries(tot.vis).map(([k,n])=>esc(k)+' '+n).join(', ')})`:''}. ${tot.open?`${tot.open} walk-ins still have no outcome and count as not sold.`:''} ${tot.missed?`${tot.missed} POS bills had no walk-in tap, so real walk-ins were higher than counted.`:''}</p>
   ${all?`<h3>Conversion by store</h3>
   <div class="scroll"><table><thead><tr><th>Store</th><th>CM</th><th class="num">Walk-ins</th><th class="num">Bills</th><th>Conversion</th><th class="num">Sales</th><th class="num">Avg bill</th><th class="num">Bills with a tap</th><th class="num">Missed taps</th></tr></thead><tbody>${SR.map(r=>`<tr><td><button class="lnk" data-act="drill" data-s="${esc(r.s.id)}">${esc(r.s.name)}</button>${r.s.city?`<br><span class="mut" style="font-size:13px">${esc(r.s.city)}</span>`:''}</td><td>${esc(r.s.cm||'–')}</td><td class="num">${r.walk}</td><td class="num">${r.sold}</td><td><div style="display:flex;gap:8px;align-items:center"><b style="width:3em">${pct(r.sold,r.walk)}</b><div class="bar" style="flex:1"><i style="width:${r.walk?Math.round(r.sold*100/r.walk):0}%"></i></div></div></td><td class="num">${inr(r.sales)}</td><td class="num">${r.sold?inr(r.sales/r.sold):'–'}</td><td class="num">${pct(r.matched,r.bills)}</td><td class="num">${r.missed?`<span class="badge b-warn">${r.missed}</span>`:'0'}</td></tr>`).join('')}</tbody></table></div>
   <p class="hint">Stores with no walk-ins recorded in this period show a dash and sit at the bottom.</p>`:''}
@@ -491,7 +491,8 @@ function vReport(dash){
       <div class="hours">${HR.map(h=>{const x=hours[h]||{w:0,s:0};return `<div title="${h}:00 · ${x.w} walk-ins, ${x.s} sold"><div class="w" style="height:${Math.max(0,x.w-x.s)*100/maxH}%"></div><div class="s" style="height:${x.s*100/maxH}%"></div></div>`}).join('')}</div>
       <div class="hlab">${HR.map(h=>`<span>${h}</span>`).join('')}</div></div>
   </div>
-  ${dash?'':'<div class="ctl" style="margin-top:16px"><button data-act="copycsv">Copy staff table as CSV</button></div>'}`;
+  <div class="ctl" style="margin-top:16px">${dash?'':'<button data-act="copycsv">Copy staff table as CSV</button>'}${S.mode==='sheet'&&isAdmin()?'<button class="ghost" data-act="refresh-sales">Refresh sales data</button>':''}</div>
+  ${S.mode==='sheet'&&isAdmin()?'<p class="hint">Sales pasted into the Sales data tab show up within 5 minutes, or straight away with Refresh sales data.</p>':''}`;
 }
 
 function vStaff(){
@@ -639,6 +640,7 @@ const A={
   },
   drill:el=>{S.store=el.dataset.s;LS.set('wit-store',S.store);S.rstore='cur';location.hash='report'},
   'to-dash':()=>{location.hash='dash'},
+  'refresh-sales':async el=>{if(S.busy)return;S.busy=true;el.disabled=true;try{await api('refreshSales');S.days={};lastScope='';await pull();toast('Sales data refreshed')}catch(e){toast(errMsg(e))}finally{S.busy=false;el.disabled=false}},
   'staff-add':()=>{S.sdraft.push({id:'',name:'',code:'',designation:'',active:true});render(true);const L=document.querySelectorAll('[data-sd=name]');if(L.length)L[L.length-1].focus()},
   'staff-rm':el=>{const i=+el.dataset.i,s=S.sdraft[i];if(!s)return;if(!s.id){S.sdraft.splice(i,1);render(true);return}s.removed=true;render(true);toast(`${s.name||'Staff member'} will be removed when you click Save staff`,'Undo',()=>{s.removed=false;render(true)})},
   'staff-discard':()=>{S.sdraft=null;render(true)},
