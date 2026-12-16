@@ -69,6 +69,23 @@ function rows_(s) {
   if (n < 2) return [];
   return s.getRange(2, 1, n - 1, s.getLastColumn()).getValues();
 }
+function norm_(v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function num_(v) { var n = parseFloat(String(v === undefined ? '' : v).replace(/[^0-9.\-]/g, '')); return isFinite(n) ? n : 0; }
+function pad2_(v) { v = String(v); return v.length < 2 ? '0' + v : v; }
+/** Store name, store id or store code (as typed in the Sales data tab) to the store id. */
+function storeIndex_() {
+  var m = {};
+  (config_().stores || []).forEach(function (s) { m[norm_(s.name)] = s.id; m[norm_(s.id)] = s.id; if (s.code) m[norm_(s.code)] = s.id; });
+  return m;
+}
+/** A date cell, or text as yyyy-mm-dd or dd-mm-yyyy (also with / or .), to yyyy-mm-dd. */
+function date_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, tz_(), 'yyyy-MM-dd');
+  var s = String(v || '').trim(), m;
+  if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return m[1] + '-' + pad2_(m[2]) + '-' + pad2_(m[3]);
+  if ((m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/))) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + pad2_(m[2]) + '-' + pad2_(m[1]);
+  return '';
+}
 function d_(v) { return v instanceof Date ? Utilities.formatDate(v, tz_(), 'yyyy-MM-dd') : String(v); }
 function t_(v) { return v instanceof Date ? Utilities.formatDate(v, tz_(), 'HH:mm') : String(v); }
 
@@ -155,6 +172,18 @@ function days_(req, w) {
     d.b[String(r[0])] = { n: String(r[3]), a: Number(r[4]) || 0, s: String(r[5] || ''), tm: t_(r[6]) };
     if (r[8] === true) d.sample = true;
   });
+  // Bills pasted from the billing system into the "Sales data" tab. They take the place of bills entered in the app.
+  var sales = book_().getSheetByName('Sales data');
+  if (sales) {
+    var ids = storeIndex_();
+    rows_(sales).forEach(function (r) {
+      var billNo = String(r[2] === undefined ? '' : r[2]).trim(); if (!billNo) return;
+      var dt = date_(r[0]), st = ids[norm_(r[1])];
+      if (!dt || !st || !keep(st, dt)) return;
+      var key = 'b_' + billNo.toUpperCase().replace(/[^A-Z0-9_-]/g, '_');
+      doc(st, dt).b[key] = { n: billNo, a: num_(r[5]), s: String(r[4] || '').trim(), tm: t_(r[3]).slice(0, 5), q: num_(r[6]), pos: true };
+    });
+  }
   return m;
 }
 

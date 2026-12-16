@@ -110,6 +110,7 @@ body.locked header{position:static}
 .strow{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:center;margin-bottom:8px}
 .strow input{min-height:40px;padding:6px 10px}
 @media(max-width:700px){.strow{grid-template-columns:1fr 1fr;padding-bottom:10px;border-bottom:1px solid var(--line)}.strow input:first-child{grid-column:1/-1}}
+.lnk{background:none;border:0;padding:0;min-height:36px;color:var(--teal);font-weight:700;text-align:left;text-decoration:underline;text-underline-offset:3px}
 .srow2{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-bottom:8px}
 .chk{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mut);margin:0}
 .chk input{width:22px;min-height:22px}
@@ -132,6 +133,7 @@ body.locked header{position:static}
     </div>
   </div>
   <div class="wrap"><nav id="nav">
+    <a href="#dash" data-v="dash">Dashboard</a>
     <a href="#floor" data-v="floor">Floor</a>
     <a href="#bills" data-v="bills">Bills &amp; matching</a>
     <a href="#report" data-v="report">Staff conversion</a>
@@ -196,9 +198,11 @@ async function init(){
   try{const j=await api('config');S.cfg=norm(j.config);S.cfgLoaded=true;setSync('ok','Google Sheet connected')}
   catch(e){S.cfgLoaded=false;setSync('bad','Can’t reach the Google Sheet · retrying');$('#main').innerHTML='<div class="empty"><h2 style="margin-top:0">Can’t reach the Google Sheet</h2><p class="mut">Check the internet connection. The page retries every 30 seconds.</p></div>';setTimeout(init,30000);return}
   if(S.login&&S.login.ok&&S.cfg.secured){try{const j=await api('login');S.cfg=norm(j.config)}catch(e){}}
+  if((!location.hash||location.hash==='#floor')&&secured()&&isAdmin()&&!S.landed){S.landed=true;location.replace('#dash');route()}
   render(true);flush();clearInterval(pollT);pollT=setInterval(()=>{if(!document.hidden){flush();pull()}},20000);
 }
 function scope(){
+  if(S.view==='dash')return{from:S.range.from,to:S.range.to,store:'all'};
   if(S.view==='report')return{from:S.range.from,to:S.range.to,store:S.rstore==='all'&&isAdmin()?'all':S.store};
   return{from:S.date,to:S.date,store:S.store};
 }
@@ -280,6 +284,7 @@ function header(){
   $('#store').disabled=!!ls;
   $('#who').innerHTML=secured()&&loginOk()?`<span>${S.login.role==='admin'?'Admin':'Store login'}</span><button class="ghost sm" data-act="logout">Log out</button>`:'';
   const sa=document.querySelector('#nav a[data-v=setup]');if(sa)sa.style.display=isAdmin()?'':'none';
+  const sd=document.querySelector('#nav a[data-v=dash]');if(sd)sd.style.display=isAdmin()&&secured()?'':'none';
   const sf=document.querySelector('#nav a[data-v=staff]');if(sf)sf.style.display=stores().length?'':'none';
   if(st.length&&!st.find(s=>s.id===S.store))S.store=st[0].id;
   const sel=$('#store');
@@ -302,7 +307,7 @@ function render(force){
   if(S.view==='setup'&&!isAdmin()){location.hash='floor';return}
   if(S.view==='setup'){m.innerHTML=vSetup();return}
   if(!S.cfg||!stores().length){m.innerHTML=vEmpty();return}
-  m.innerHTML=S.view==='staff'?vStaff():S.view==='bills'?vBills():S.view==='report'?vReport():vFloor();
+  m.innerHTML=S.view==='dash'?vReport(true):S.view==='staff'?vStaff():S.view==='bills'?vBills():S.view==='report'?vReport():vFloor();
 }
 $('#main').addEventListener('focusout',()=>setTimeout(()=>{if(S.dirty&&!$('#main').contains(document.activeElement))render()},50));
 
@@ -415,18 +420,20 @@ function aggregate(from,to,which){
   const row=id=>R[id]||(R[id]={id,walk:0,sold:0,ver:0,sales:0,lost:0,open:0,missed:0,late:0,nf:0,reasons:{},mins:0,mn:0});
   const days=new Set();
   for(const k in S.days){const d=S.days[k];if(!d||d.date<from||d.date>to)continue;if(which!=='all'&&(Array.isArray(which)?!which.includes(d.store):d.store!==which))continue;
-    days.add(d.date);const{W,B}=dayInfo(d);
+    days.add(d.date);const{W,B,pos}=dayInfo(d);
     W.forEach(w=>{if(w.o==='x'){tot.svc++;return}if(w.o==='v'){tot.vis=tot.vis||{};const k=w.r||'Other';tot.vis[k]=(tot.vis[k]||0)+1;return}const r=row(w.s||'-');r.walk++;tot.walk++;if(w.ct&&w.t&&w.ct>=w.t&&!w.late){r.mins+=(w.ct-w.t)/60000;r.mn++}const h=new Date(w.t).getHours();const H=hours[h]||(hours[h]={w:0,s:0});H.w++;if(w.late)r.late++;
-      if(w.o==='sold'){r.sold++;tot.sold++;r.sales+=w.amt;tot.sales+=w.amt;H.s++;if(w.ver){r.ver++;tot.ver++}if(w.nf){r.nf++;tot.nf++}}
+      if(w.o==='sold'){if(!pos){r.sold++;tot.sold++;r.sales+=w.amt;tot.sales+=w.amt;H.s++}if(w.ver){r.ver++;tot.ver++}if(w.nf){r.nf++;tot.nf++}}
       else if(w.o==='lost'){r.lost++;tot.lost++;const x=w.r||'Other';r.reasons[x]=(r.reasons[x]||0)+1;reasons[x]=(reasons[x]||0)+1}
       else{r.open++;tot.open++}});
-    B.forEach(b=>{tot.bills++;if(b.w)tot.matched++;else{tot.missed++;row(matchStaff(d.store,b.s)||'-').missed++}});
+    B.forEach(b=>{tot.bills++;const r=row(matchStaff(d.store,b.s)||(b.w?(b.w.s||'-'):'-')),a=num(b.a);r.sold++;tot.sold++;r.sales+=a;tot.sales+=a;
+      const h=parseInt(String(b.tm||'').slice(0,2),10);if(h>=0&&h<24){const H=hours[h]||(hours[h]={w:0,s:0});H.s++}
+      if(b.w)tot.matched++;else{tot.missed++;r.missed++}});
   }
   return{R:Object.values(R),tot,reasons,hours,days:days.size};
 }
-function vReport(){
+function vReport(dash){
   const{from,to,k}=S.range;subDays(from<firstOfPrevMonth()?from:firstOfPrevMonth());
-  const all=S.rstore==='all'&&isAdmin(),cms=[...new Set(stores().map(s=>s.cm).filter(Boolean))].sort();
+  const all=isAdmin()&&(dash||S.rstore==='all'),cms=[...new Set(stores().map(s=>s.cm).filter(Boolean))].sort();
   if(!cms.includes(S.rcm))S.rcm='';
   const inScope=all?stores().filter(s=>!S.rcm||s.cm===S.rcm):[];
   const which=all?(S.rcm?inScope.map(s=>s.id):'all'):S.store;
@@ -434,40 +441,42 @@ function vReport(){
   const SR=all?inScope.map(s=>{const a=aggregate(from,to,s.id).tot;return{s,...a}}).sort((a,b)=>(b.walk?b.sold/b.walk:-1)-(a.walk?a.sold/a.walk:-1)):[];
   R.sort((a,b)=>(b.walk?b.sold/b.walk:0)-(a.walk?a.sold/a.walk:0)||b.walk-a.walk);
   const ranked=R.filter(r=>r.id!=='-'&&r.walk>=5),best=ranked[0];
-  const title=tot.walk?`${pct(tot.sold,tot.walk)} of walk-ins bought${best?` · ${esc(sName(best.id))} leads at ${pct(best.sold,best.walk)}`:''}`:'No walk-ins in this period';
+  const title=dash?(tot.walk?`${S.rcm?esc(S.rcm)+'’s stores':'All stores'}: ${pct(tot.sold,tot.walk)} conversion`:'No walk-ins recorded in this period'):tot.walk?`${pct(tot.sold,tot.walk)} conversion${best?` · ${esc(sName(best.id))} leads at ${pct(best.sold,best.walk)}`:''}`:'No walk-ins in this period';
   const chips=[['today','Today'],['yday','Yesterday'],['7d','Last 7 days'],['mtd','This month'],['lm','Last month']].map(([v,l])=>`<button class="chip${k===v?' on':''}" data-act="range" data-k="${v}">${l}</button>`).join('');
   const maxR=Math.max(1,...Object.values(reasons));
   const hs=Object.keys(hours).map(Number);const h0=hs.length?Math.min(...hs):10,h1=hs.length?Math.max(...hs):21;
-  const maxH=Math.max(1,...Object.values(hours).map(h=>h.w));const HR=[];for(let h=h0;h<=h1;h++)HR.push(h);
+  const maxH=Math.max(1,...Object.values(hours).map(h=>Math.max(h.w,h.s)));const HR=[];for(let h=h0;h<=h1;h++)HR.push(h);
   const topR=r=>{const e=Object.entries(r.reasons).sort((a,b)=>b[1]-a[1])[0];return e?`${esc(e[0])} (${e[1]})`:'–'};
   return `<div class="ctl" style="margin-top:20px">${chips}</div>
   <div class="ctl" style="margin-top:10px"><div><label for="r-from">From</label><input id="r-from" type="date" value="${from}" data-act="rfrom"></div><div><label for="r-to">To</label><input id="r-to" type="date" value="${to}" data-act="rto"></div>
-  <div><label for="r-st">Stores</label><select id="r-st" data-act="rstore"><option value="cur"${S.rstore!=='all'?' selected':''}>${esc(stName(S.store))}</option>${isAdmin()?`<option value="all"${S.rstore==='all'?' selected':''}>All stores</option>`:''}</select></div>${all&&cms.length?`<div><label for="r-cm">Cluster manager</label><select id="r-cm" data-act="rcm"><option value="">All</option>${cms.map(c=>`<option${c===S.rcm?' selected':''}>${esc(c)}</option>`).join('')}</select></div>`:''}</div>
+  ${dash?'':`<div><label for="r-st">Stores</label><select id="r-st" data-act="rstore"><option value="cur"${S.rstore!=='all'?' selected':''}>${esc(stName(S.store))}</option>${isAdmin()?`<option value="all"${S.rstore==='all'?' selected':''}>All stores</option>`:''}</select></div>`}${!dash&&!all&&isAdmin()?'<div><button class="ghost" data-act="to-dash">All stores dashboard</button></div>':''}${all&&cms.length?`<div><label for="r-cm">Cluster manager</label><select id="r-cm" data-act="rcm"><option value="">All</option>${cms.map(c=>`<option${c===S.rcm?' selected':''}>${esc(c)}</option>`).join('')}</select></div>`:''}</div>
   <h2>${title}</h2>
   <div class="kpis">
     <div class="kpi"><span>Walk-ins</span><b>${tot.walk}</b></div>
-    <div class="kpi hi"><span>Sold</span><b>${tot.sold}</b></div>
+    <div class="kpi"><span>Bills</span><b>${tot.sold}</b></div>
     <div class="kpi hi"><span>Conversion</span><b>${pct(tot.sold,tot.walk)}</b></div>
     <div class="kpi"><span>Sales</span><b>${inr(tot.sales)}</b></div>
     <div class="kpi"><span>Average bill</span><b>${tot.sold?inr(tot.sales/tot.sold):'–'}</b></div>
     <div class="kpi lo"><span>POS bills with a tap</span><b>${pct(tot.matched,tot.bills)}</b></div>
   </div>
-  <p class="hint">Service-only visits (${tot.svc}) are left out${tot.vis?`, and so are others (${Object.entries(tot.vis).map(([k,n])=>esc(k)+' '+n).join(', ')})`:''}. ${tot.open?`${tot.open} walk-ins still have no outcome and count as not sold.`:''} ${tot.missed?`${tot.missed} POS bills had no walk-in tap, so real walk-ins were higher than counted.`:''}</p>
+  <p class="hint">Conversion is bills ÷ customer walk-ins. Bills come from the Sales data tab in the Google Sheet; on days with no sales data, from sales marked on the Floor. Service-only visits (${tot.svc}) are left out${tot.vis?`, and so are others (${Object.entries(tot.vis).map(([k,n])=>esc(k)+' '+n).join(', ')})`:''}. ${tot.open?`${tot.open} walk-ins still have no outcome and count as not sold.`:''} ${tot.missed?`${tot.missed} POS bills had no walk-in tap, so real walk-ins were higher than counted.`:''}</p>
   ${all?`<h3>Conversion by store</h3>
-  <div class="scroll"><table><thead><tr><th>Store</th><th>CM</th><th class="num">Walk-ins</th><th class="num">Sold</th><th>Conversion</th><th class="num">Sales</th><th class="num">Avg bill</th><th class="num">Bills with a tap</th><th class="num">Missed taps</th></tr></thead><tbody>${SR.map(r=>`<tr><td><b>${esc(r.s.name)}</b>${r.s.city?`<br><span class="mut" style="font-size:13px">${esc(r.s.city)}</span>`:''}</td><td>${esc(r.s.cm||'–')}</td><td class="num">${r.walk}</td><td class="num">${r.sold}</td><td><div style="display:flex;gap:8px;align-items:center"><b style="width:3em">${pct(r.sold,r.walk)}</b><div class="bar" style="flex:1"><i style="width:${r.walk?Math.round(r.sold*100/r.walk):0}%"></i></div></div></td><td class="num">${inr(r.sales)}</td><td class="num">${r.sold?inr(r.sales/r.sold):'–'}</td><td class="num">${pct(r.matched,r.bills)}</td><td class="num">${r.missed?`<span class="badge b-warn">${r.missed}</span>`:'0'}</td></tr>`).join('')}</tbody></table></div>
+  <div class="scroll"><table><thead><tr><th>Store</th><th>CM</th><th class="num">Walk-ins</th><th class="num">Bills</th><th>Conversion</th><th class="num">Sales</th><th class="num">Avg bill</th><th class="num">Bills with a tap</th><th class="num">Missed taps</th></tr></thead><tbody>${SR.map(r=>`<tr><td><button class="lnk" data-act="drill" data-s="${esc(r.s.id)}">${esc(r.s.name)}</button>${r.s.city?`<br><span class="mut" style="font-size:13px">${esc(r.s.city)}</span>`:''}</td><td>${esc(r.s.cm||'–')}</td><td class="num">${r.walk}</td><td class="num">${r.sold}</td><td><div style="display:flex;gap:8px;align-items:center"><b style="width:3em">${pct(r.sold,r.walk)}</b><div class="bar" style="flex:1"><i style="width:${r.walk?Math.round(r.sold*100/r.walk):0}%"></i></div></div></td><td class="num">${inr(r.sales)}</td><td class="num">${r.sold?inr(r.sales/r.sold):'–'}</td><td class="num">${pct(r.matched,r.bills)}</td><td class="num">${r.missed?`<span class="badge b-warn">${r.missed}</span>`:'0'}</td></tr>`).join('')}</tbody></table></div>
   <p class="hint">Stores with no walk-ins recorded in this period show a dash and sit at the bottom.</p>`:''}
+  <div${dash?' hidden':''}>
   <h3>Conversion by staff</h3>
-  <div class="scroll"><table><thead><tr><th>Staff</th><th class="num">Walk-ins</th><th class="num">Sold</th><th>Conversion</th><th class="num">Sales</th><th class="num">Avg bill</th><th class="num">Avg minutes</th><th class="num">No sale</th><th>Top reason lost</th><th class="num">Matched to POS</th><th class="num">Missed taps</th></tr></thead><tbody>
+  <div class="scroll"><table><thead><tr><th>Staff</th><th class="num">Walk-ins</th><th class="num">Bills</th><th>Conversion</th><th class="num">Sales</th><th class="num">Avg bill</th><th class="num">Avg minutes</th><th class="num">No sale</th><th>Top reason lost</th><th class="num">Matched to POS</th><th class="num">Missed taps</th></tr></thead><tbody>
   ${R.map(r=>`<tr><td><b>${esc(sName(r.id))}</b>${((S.cfg.staff.find(x=>x.id===r.id)||{}).designation)?`<br><span class="mut" style="font-size:13px">${esc(S.cfg.staff.find(x=>x.id===r.id).designation)}</span>`:''}${all&&r.id!=='-'?`<br><span class="mut" style="font-size:13px">${esc(stName((S.cfg.staff.find(x=>x.id===r.id)||{}).store))}</span>`:''}</td><td class="num">${r.walk}</td><td class="num">${r.sold}</td><td><div style="display:flex;gap:8px;align-items:center"><b style="width:3em">${pct(r.sold,r.walk)}</b><div class="bar" style="flex:1"><i style="width:${r.walk?Math.round(r.sold*100/r.walk):0}%"></i></div></div></td><td class="num">${inr(r.sales)}</td><td class="num">${r.sold?inr(r.sales/r.sold):'–'}</td><td class="num">${r.mn?Math.round(r.mins/r.mn):'–'}</td><td class="num">${r.lost}</td><td>${topR(r)}</td><td class="num">${r.ver} of ${r.sold}${r.nf?` <span class="badge b-bad">${r.nf} not found</span>`:''}</td><td class="num">${r.missed?`<span class="badge b-warn">${r.missed}</span>`:'0'}</td></tr>`).join('')||'<tr><td colspan="11" class="mut">No data for this period.</td></tr>'}
   </tbody></table></div>
   <p class="hint">“Avg minutes” is the time from the tap to marking the outcome. “Matched to POS” counts sales whose bill number was found in the imported bills. “Missed taps” are POS bills by that person with no walk-in recorded.</p>
+  </div>
   <div class="grid2" style="margin-top:8px">
     <div class="card"><h3 style="margin-top:0">Why customers left without buying</h3><div class="bars">${Object.entries(reasons).sort((a,b)=>b[1]-a[1]).map(([r,n])=>`<div class="brow"><span>${esc(r)}</span><div class="bar"><i class="r" style="width:${n*100/maxR}%"></i></div><span class="num">${n}</span></div>`).join('')||'<p class="mut">No lost sales recorded.</p>'}</div></div>
-    <div class="card"><h3 style="margin-top:0">Walk-ins by hour <span class="mut" style="font-size:14px">(blue: walk-ins, teal: sold)</span></h3>
-      <div class="hours">${HR.map(h=>{const x=hours[h]||{w:0,s:0};return `<div title="${h}:00 · ${x.w} walk-ins, ${x.s} sold"><div class="w" style="height:${(x.w-x.s)*100/maxH}%"></div><div class="s" style="height:${x.s*100/maxH}%"></div></div>`}).join('')}</div>
+    <div class="card"><h3 style="margin-top:0">Walk-ins by hour <span class="mut" style="font-size:14px">(blue: walk-ins, teal: bills)</span></h3>
+      <div class="hours">${HR.map(h=>{const x=hours[h]||{w:0,s:0};return `<div title="${h}:00 · ${x.w} walk-ins, ${x.s} sold"><div class="w" style="height:${Math.max(0,x.w-x.s)*100/maxH}%"></div><div class="s" style="height:${x.s*100/maxH}%"></div></div>`}).join('')}</div>
       <div class="hlab">${HR.map(h=>`<span>${h}</span>`).join('')}</div></div>
   </div>
-  <div class="ctl" style="margin-top:16px"><button data-act="copycsv">Copy staff table as CSV</button></div>`;
+  ${dash?'':'<div class="ctl" style="margin-top:16px"><button data-act="copycsv">Copy staff table as CSV</button></div>'}`;
 }
 
 function vStaff(){
@@ -532,7 +541,7 @@ const A={
       try{const j=await api('login');S.login.ok=true;S.cfg=norm(j.config);LS.set('wit-login',S.login)}
       catch(e){S.login=null;toast(e.code==='locked'?errMsg(e):e.code==='auth'?'Wrong PIN':errMsg(e));const f=$('#lg-pin');if(f)f.value='';return}
       if(sel!=='admin'){S.store=sel;LS.set('wit-store',sel)}
-      document.activeElement.blur();location.hash='floor';render(true);flush();return;
+      document.activeElement.blur();location.hash=sel==='admin'?'dash':'floor';render(true);flush();return;
     }
     const h=await pinHash(sel==='admin'?'admin':sel,pin);
     const ok=sel==='admin'?h===S.cfg.adminPin:(S.cfg.stores.find(s=>s.id===sel)||{}).pin===h;
@@ -612,6 +621,8 @@ const A={
       document.activeElement.blur();S.othNew=false;S.oth=false;S.nsName=S.nsDesig='';S.sdraft=null;render(true);toast(`${name} added. Their tile is on the Floor.`);
     }catch(e){toast(errMsg(e))}
   },
+  drill:el=>{S.store=el.dataset.s;LS.set('wit-store',S.store);S.rstore='cur';location.hash='report'},
+  'to-dash':()=>{location.hash='dash'},
   'staff-add':()=>{S.sdraft.push({id:'',name:'',code:'',designation:'',active:true});render(true);const L=document.querySelectorAll('[data-sd=name]');if(L.length)L[L.length-1].focus()},
   'staff-rm':el=>{const i=+el.dataset.i,s=S.sdraft[i];if(!s)return;if(!s.id){S.sdraft.splice(i,1);render(true);return}s.removed=true;render(true);toast(`${s.name||'Staff member'} will be removed when you click Save staff`,'Undo',()=>{s.removed=false;render(true)})},
   'staff-discard':()=>{S.sdraft=null;render(true)},
@@ -749,7 +760,7 @@ document.addEventListener('submit',e=>{
     document.activeElement.blur();patch(S.store,S.date,{b:{[bkey(bn)]:rec}}).then(()=>toast(`Bill ${bn} added`));
   }
 });
-function route(){const v=(location.hash||'').slice(1);S.view=['floor','bills','report','staff','setup'].includes(v)?v:'floor';if(S.view!=='staff')S.sdraft=null;if(S.view==='setup'&&S.cfg&&!isAdmin()){location.replace('#floor');return}if(S.view!=='setup')S.draft=null;S.exp=null;render(true)}
+function route(){const v=(location.hash||'').slice(1);S.view=['dash','floor','bills','report','staff','setup'].includes(v)?v:(S.cfg&&secured()&&isAdmin()?'dash':'floor');if(S.view==='dash'&&S.cfg&&!isAdmin())S.view='floor';if(S.view!=='staff')S.sdraft=null;if(S.view==='setup'&&S.cfg&&!isAdmin()){location.replace('#floor');return}if(S.view!=='setup')S.draft=null;S.exp=null;render(true)}
 window.addEventListener('hashchange',route);
 route();init();
 }
