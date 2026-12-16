@@ -311,10 +311,10 @@ function vFirst(){
   <p class="hint">Keep this PIN for managers. You set each store's PIN next, in Setup.</p></form></div>`;
 }
 function vLogin(){
-  const L=stores().filter(s=>s.pin||s.hasPin),zs=[...new Set(L.map(s=>s.zone||''))];
-  const opt=s=>`<option value="${esc(s.id)}"${s.id===S.store?' selected':''}>${esc(s.name)}</option>`;
+  const L=stores(),zs=[...new Set(L.map(s=>s.zone||''))],has=s=>!!(s.pin||s.hasPin);
+  const opt=s=>`<option value="${esc(s.id)}"${has(s)&&s.id===S.store?' selected':''}${has(s)?'':' disabled'}>${esc(s.name)}${has(s)?'':' (no PIN yet)'}</option>`;
   const opts=zs.length>1?zs.map(z=>`<optgroup label="${esc(z||'Other')}">${L.filter(s=>(s.zone||'')===z).map(opt).join('')}</optgroup>`).join(''):L.map(opt).join('');
-  const known=L.some(s=>s.id===S.store);
+  const known=L.some(s=>s.id===S.store&&has(s));
   return `<div class="signin"><form class="login" id="f-login" autocomplete="off">
   <h2>Sign in</h2><p class="sub">Choose your store and enter its PIN.</p>
   <div><label for="lg-st">Store</label><select id="lg-st" required>${known?'':'<option value="" selected disabled>Choose your store</option>'}${opts}<optgroup label="Managers"><option value="admin">Admin (all stores)</option></optgroup></select></div>
