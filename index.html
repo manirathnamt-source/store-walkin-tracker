@@ -353,18 +353,18 @@ function vEmpty(){
 }
 
 function vFloor(){
-  const d=dayDoc(S.store,S.date),{W}=dayInfo(d),isToday=S.date===today();
+  const d=dayDoc(S.store,S.date),{W,B,pos}=dayInfo(d),isToday=S.date===today(),sw=pos?'bills':'sold';
   const staff=staffOf(S.store);
-  const cnt=id=>{const L=W.filter(w=>(w.s||'-')===id&&w.o!=='x'&&w.o!=='v');const s=L.filter(w=>w.o==='sold').length;return{n:L.length,s}};
-  const tile=(id,name,cls,dg)=>{const c=cnt(id);return `<button class="tile ${cls||''}" data-act="tap" data-s="${esc(id)}" ${canWrite()?'':'disabled'} aria-label="Log a walk-in for ${esc(name)}"><span class="plus">+</span><span><b>${esc(name)}</b>${dg?`<small class="lg">${esc(dg)}</small><small class="sm">${esc((dg.match(/\(([A-Z]+)\)/)||[])[1]||dg)}</small>`:''}</span><span><span class="n">${c.n}</span><small class="lg">${c.s} sold · ${pct(c.s,c.n)} conversion</small><small class="sm">${c.s} sold · ${pct(c.s,c.n)}</small></span></button>`};
+  const cnt=id=>{const L=W.filter(w=>(w.s||'-')===id&&w.o!=='x'&&w.o!=='v');const s=pos?B.filter(b=>(matchStaff(S.store,b.s)||(b.w?(b.w.s||'-'):'-'))===id).length:L.filter(w=>w.o==='sold').length;return{n:L.length,s}};
+  const tile=(id,name,cls,dg)=>{const c=cnt(id);return `<button class="tile ${cls||''}" data-act="tap" data-s="${esc(id)}" ${canWrite()?'':'disabled'} aria-label="Log a walk-in for ${esc(name)}"><span class="plus">+</span><span><b>${esc(name)}</b>${dg?`<small class="lg">${esc(dg)}</small><small class="sm">${esc((dg.match(/\(([A-Z]+)\)/)||[])[1]||dg)}</small>`:''}</span><span><span class="n">${c.n}</span><small class="lg">${c.s} ${sw} · ${pct(c.s,c.n)} conversion</small><small class="sm">${c.s} ${sw} · ${pct(c.s,c.n)}</small></span></button>`};
   const open=W.filter(w=>w.o==='open'||!w.o),closed=W.filter(w=>w.o&&w.o!=='open').reverse();
-  const tot=W.filter(w=>w.o!=='x'&&w.o!=='v'),sold=tot.filter(w=>w.o==='sold'),vis=W.filter(w=>w.o==='v');
+  const tot=W.filter(w=>w.o!=='x'&&w.o!=='v'),sold=pos?B:tot.filter(w=>w.o==='sold'),vis=W.filter(w=>w.o==='v');
   const othPanel=S.oth?`<div class="card" style="margin-top:12px"><h3 style="margin-top:0">Others</h3><p class="mut" style="margin-top:0">Record someone who is not a customer. These are kept with their time and left out of conversion.</p>
     <div class="ctl">${OTHERS.map(k=>`<button class="pri" data-act="oth-log" data-k="${esc(k)}" ${canWrite()?'':'disabled'}>${esc(k)}</button>`).join('')}<button data-act="oth-new">New staff</button><button class="ghost" data-act="oth-close">Close</button></div>
     ${S.othNew?`<div class="form" style="margin-top:12px"><div><label for="ns-name">New staff name</label><input id="ns-name" type="text" autocomplete="off" value="${esc(S.nsName||'')}"></div><div><label for="ns-desig">Designation</label><select id="ns-desig"><option value="">Choose</option>${desigOpts(S.nsDesig||'')}</select></div><button class="pri" data-act="oth-addstaff">Add staff</button></div>`:''}</div>`:'';
   return `${isToday?'':`<div class="banner">You are viewing <b>${esc(S.date)}</b>. Taps are recorded on that date. <button class="sm" data-act="to-today">Back to today</button></div>`}
   <div class="tiles">${staff.map(s=>tile(s.id,s.name,'',s.designation)).join('')}${tile('-','Unassigned','un')}<button class="tile un" data-act="oth-open" aria-label="Others: courier, housekeeping or new staff"><span class="plus">+</span><span><b>Others</b><small class="lg">Courier · Housekeeping · New staff</small></span><span><span class="n">${vis.length}</span><small class="lg">${OTHERS.map(k=>k+' '+vis.filter(w=>w.r===k).length).join(' · ')}</small><small class="sm">${OTHERS.map(k=>k[0]+' '+vis.filter(w=>w.r===k).length).join(' · ')}</small></span></button></div>${othPanel}
-  <p class="hint">Tap your tile each time you start attending a customer. Wrong person? Change the name on the walk-in below. ${tot.length} walk-ins, ${sold.length} sold, ${pct(sold.length,tot.length)} conversion at ${esc(stName(S.store))} ${isToday?'today':'on '+esc(S.date)}.</p>
+  <p class="hint">Tap your tile each time you start attending a customer. Wrong person? Change the name on the walk-in below. ${tot.length} walk-ins, ${sold.length} ${sw}${pos?" (from Sales data)":""}, ${pct(sold.length,tot.length)} conversion at ${esc(stName(S.store))} ${isToday?'today':'on '+esc(S.date)}.</p>
   <h2>Waiting for an outcome <span class="mut">(${open.length})</span></h2>
   <div class="list">${open.length?open.map(rowOpen).join(''):'<p class="mut">No open walk-ins. Each new tap appears here until it is marked sold, no sale or service.</p>'}</div>
   <h3>Closed ${isToday?'today':''} (${closed.length})</h3>

@@ -106,7 +106,7 @@ function datesBetween_(from, to) {
   return out;
 }
 /** Reads the Sales data tab once, groups item rows into bills, and caches them per store and day. */
-function buildSales_(cache) {
+function buildSales_(cache, mark) {
   var sh = book_().getSheetByName('Sales data'), groups = {}, seen = {};
   if (sh) {
     var ids = storeIndex_(), C = SALES_COL;
@@ -133,13 +133,14 @@ function buildSales_(cache) {
     var part = {}; keys.slice(i, i + 200).forEach(function (k) { part[k] = put[k]; });
     cache.putAll(part, SALES_TTL + 60);
   }
-  cache.put('S|built', String(Date.now()), SALES_TTL);
+  cache.put('S|built', mark, SALES_TTL);
   return put;
 }
 /** Bills from the Sales data tab for "store|yyyy-mm-dd" pairs: { pair: { billKey: bill } }. */
 function salesFor_(pairs) {
   var cache = CacheService.getScriptCache(), out = {}, got;
-  if (!cache.get('S|built')) got = buildSales_(cache);
+  var sh = book_().getSheetByName('Sales data'), mark = String(sh ? sh.getLastRow() : 0);
+  if (cache.get('S|built') !== mark) got = buildSales_(cache, mark);   // new rows pasted: read the tab again now
   else {
     got = {};
     for (var i = 0; i < pairs.length; i += 500) {
