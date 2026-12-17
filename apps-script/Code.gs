@@ -268,6 +268,11 @@ function days_(req, w) {
 function staffNames_() { var m = {}; (config_().staff || []).forEach(function (s) { m[s.id] = s.name; }); return m; }
 function index_(s, keyFn) { var m = {}; rows_(s).forEach(function (r, i) { m[keyFn(r)] = i + 2; }); return m; }
 
+/** Adds empty rows when a tab is nearly full, so appending never runs past the end of the sheet. */
+function roomFor_(sh, n) {
+  var free = sh.getMaxRows() - sh.getLastRow();
+  if (free < n + 50) sh.insertRowsAfter(sh.getMaxRows(), Math.max(1000, n + 50));
+}
 function patch_(store, date, obj, sample, role) {
   if (!store || !/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new Error('bad_day');
   var now = new Date(), names = staffNames_();
@@ -296,7 +301,7 @@ function patch_(store, date, obj, sample, role) {
       cur[14] = now;
       if (row) ws.getRange(row, 1, 1, W_COLS.length).setValues([cur]); else add.push(cur);
     });
-    if (add.length) ws.getRange(ws.getLastRow() + 1, 1, add.length, W_COLS.length).setValues(add);
+    if (add.length) { roomFor_(ws, add.length); ws.getRange(ws.getLastRow() + 1, 1, add.length, W_COLS.length).setValues(add); }
   }
   if (obj.b) {
     var bs = bSheet_(), bi = index_(bs, function (r) { return r[1] + '|' + d_(r[2]) + '|' + r[0]; }), addb = [];
@@ -312,7 +317,7 @@ function patch_(store, date, obj, sample, role) {
       cur[9] = now;
       if (row) bs.getRange(row, 1, 1, B_COLS.length).setValues([cur]); else addb.push(cur);
     });
-    if (addb.length) bs.getRange(bs.getLastRow() + 1, 1, addb.length, B_COLS.length).setValues(addb);
+    if (addb.length) { roomFor_(bs, addb.length); bs.getRange(bs.getLastRow() + 1, 1, addb.length, B_COLS.length).setValues(addb); }
   }
 }
 

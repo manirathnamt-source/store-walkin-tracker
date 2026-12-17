@@ -111,6 +111,8 @@ body.locked header{position:static}
 .strow input{min-height:40px;padding:6px 10px}
 @media(max-width:700px){.strow{grid-template-columns:1fr 1fr;padding-bottom:10px;border-bottom:1px solid var(--line)}.strow input:first-child{grid-column:1/-1}}
 .lnk{background:none;border:0;padding:0;min-height:36px;color:var(--teal);font-weight:700;text-align:left;text-decoration:underline;text-underline-offset:3px}
+.issue{margin:0;padding-left:18px}.issue li{margin:2px 0}.sev-r{color:#ff8a78}.sev-a{color:var(--yel)}.sev-i{color:var(--mut)}
+.st-r{background:var(--red);color:#fff}.st-a{background:var(--yel);color:#2a2400}.st-g{background:var(--teal);color:#08202a}
 .srow2{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-bottom:8px}
 .chk{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mut);margin:0}
 .chk input{width:22px;min-height:22px}
@@ -149,6 +151,7 @@ body.locked header{position:static}
   </div>
   <div class="wrap"><nav id="nav">
     <a href="#dash" data-v="dash">Dashboard</a>
+    <a href="#check" data-v="check">Daily check</a>
     <a href="#floor" data-v="floor">Floor</a>
     <a href="#bills" data-v="bills">Bills &amp; matching</a>
     <a href="#report" data-v="report">Staff conversion</a>
@@ -218,6 +221,7 @@ async function init(){
 }
 function scope(){
   if(S.view==='dash')return{from:S.range.from,to:S.range.to,store:'all'};
+  if(S.view==='check')return{from:S.date,to:S.date,store:'all'};
   if(S.view==='report')return{from:S.range.from,to:S.range.to,store:S.rstore==='all'&&isAdmin()?'all':S.store};
   return{from:S.date,to:S.date,store:S.store};
 }
@@ -271,7 +275,7 @@ const sName=id=>{if(!id||id==='-')return 'Unassigned';const s=S.cfg&&S.cfg.staff
 const stName=id=>{const s=stores().find(x=>x.id===id);return s?s.name:id};
 function matchStaff(store,txt){
   const t=String(txt||'').trim().toLowerCase();if(!t||!S.cfg)return null;
-  const L=S.cfg.staff.filter(s=>s.store===store);
+  const all=S.cfg.staff.filter(s=>s.store===store),L=all.filter(s=>!s.removed).concat(all.filter(s=>s.removed));
   const f=L.find(s=>s.name.toLowerCase()===t||String(s.code||'').toLowerCase()===t)||L.find(s=>s.name.toLowerCase().startsWith(t)||t.startsWith(s.name.toLowerCase()));
   return f?f.id:null;
 }
@@ -299,6 +303,7 @@ function header(){
   $('#store').disabled=!!ls;
   $('#who').innerHTML=secured()&&loginOk()?`<span>${S.login.role==='admin'?'Admin':'Store login'}</span><button class="ghost sm" data-act="logout">Log out</button>`:'';
   const sa=document.querySelector('#nav a[data-v=setup]');if(sa)sa.style.display=isAdmin()?'':'none';
+  const sc=document.querySelector('#nav a[data-v=check]');if(sc)sc.style.display=isAdmin()&&secured()?'':'none';
   const sd=document.querySelector('#nav a[data-v=dash]');if(sd)sd.style.display=isAdmin()&&secured()?'':'none';
   const sf=document.querySelector('#nav a[data-v=staff]');if(sf)sf.style.display=stores().length?'':'none';
   if(st.length&&!st.find(s=>s.id===S.store))S.store=st[0].id;
@@ -322,7 +327,7 @@ function render(force){
   if(S.view==='setup'&&!isAdmin()){location.hash='floor';return}
   if(S.view==='setup'){m.innerHTML=vSetup();return}
   if(!S.cfg||!stores().length){m.innerHTML=vEmpty();return}
-  m.innerHTML=S.view==='dash'?vReport(true):S.view==='staff'?vStaff():S.view==='bills'?vBills():S.view==='report'?vReport():vFloor();
+  m.innerHTML=S.view==='check'?vCheck():S.view==='dash'?vReport(true):S.view==='staff'?vStaff():S.view==='bills'?vBills():S.view==='report'?vReport():vFloor();
 }
 $('#main').addEventListener('focusout',()=>setTimeout(()=>{if(S.dirty&&!$('#main').contains(document.activeElement))render()},50));
 
@@ -495,6 +500,62 @@ function vReport(dash){
   ${S.mode==='sheet'&&isAdmin()?'<p class="hint">Sales pasted into the Sales data tab show up within 5 minutes, or straight away with Refresh sales data.</p>':''}`;
 }
 
+/** Issues for one store on one day: what the cluster manager needs to chase. */
+function storeCheck(s,day,anySales){
+  const d=dayDoc(s.id,day),{W,B,pos}=dayInfo(d),st=staffOf(s.id);
+  const cust=W.filter(w=>w.o!=='x'&&w.o!=='v'),bills=pos?B:[],sales=bills.reduce((a,b)=>a+num(b.a),0);
+  const per={};st.forEach(x=>per[x.id]={name:x.name,taps:0,bills:0});cust.forEach(w=>{if(per[w.s])per[w.s].taps++});
+  const unknown={};let unknownAmt=0;bills.forEach(b=>{const id=matchStaff(s.id,b.s);if(id&&per[id])per[id].bills++;else{unknown[b.s]=(unknown[b.s]||0)+1;unknownAmt+=num(b.a)}});
+  const rapid=[];const byS={};cust.forEach(w=>(byS[w.s||'-']=byS[w.s||'-']||[]).push(w.t));
+  for(const k in byS){const ts=byS[k].sort((a,b)=>a-b);let n=0;for(let i=0;i<ts.length;i++){let j=i;while(j+1<ts.length&&ts[j+1]-ts[i]<=10000)j++;if(j-i+1>=3){n+=j-i+1;i=j}}if(n)rapid.push(sName(k)+' ('+n+')')}
+  const I=[],add=(sev,t)=>I.push({sev,t});
+  if(!st.length)add('r','No staff added in the tracker');
+  if(!cust.length)add('r',bills.length?`Not started: no walk-ins tapped, but ${bills.length} bills in billing`:'Not started: no walk-ins tapped');
+  else if(bills.length>cust.length)add('r',`Walk-ins missed: ${bills.length} bills but only ${cust.length} walk-in${cust.length>1?'s':''} tapped`);
+  const uk=Object.keys(unknown);if(uk.length)add('r',`${uk.length} salesperson code${uk.length>1?'s':''} not in the staff list (${bills.length-Object.values(per).reduce((a,p)=>a+p.bills,0)} bills, ${inr(unknownAmt)}): ${uk.slice(0,8).join(', ')}${uk.length>8?'…':''}`);
+  if(cust.length){const over=Object.values(per).filter(p=>p.bills>p.taps);if(over.length)add('a','More bills than taps: '+over.map(p=>`${p.name} ${p.bills}/${p.taps}`).join(', '))}
+  const noCode=st.filter(x=>!x.code);if(noCode.length)add('a','No billing code: '+noCode.map(x=>x.name).join(', '));
+  const un=cust.filter(w=>(w.s||'-')==='-').length;if(un)add('a',`${un} walk-in${un>1?'s':''} tapped as Unassigned`);
+  if(rapid.length)add('a','Repeated taps within seconds (check for mistakes): '+rapid.join(', '));
+  if(anySales&&!pos)add('a','No sales data pasted for this store');
+  const open=cust.filter(w=>w.o==='open'||!w.o).length;if(open&&cust.length)add('i',`${open} of ${cust.length} walk-in${cust.length>1?'s':''} without an outcome marked`);
+  const sev=I.some(i=>i.sev==='r')?'r':I.some(i=>i.sev==='a')?'a':'g';
+  return{s,taps:cust.length,bills:bills.length,sales,conv:cust.length?Math.round(bills.length*100/cust.length):null,issues:I,sev};
+}
+function vCheck(){
+  const day=S.date,all=stores(),anySales=all.some(s=>dayInfo(dayDoc(s.id,day)).pos);
+  const rows=all.map(s=>storeCheck(s,day,anySales)),rank={r:0,a:1,g:2};
+  const cms=[...new Set(all.map(s=>s.cm||'No cluster manager'))].sort();
+  const notStarted=rows.filter(r=>!r.taps).length,withIssues=rows.filter(r=>r.sev!=='g').length;
+  const codes={};S.cfg.staff.filter(x=>!x.removed&&x.code).forEach(x=>(codes[x.code]=codes[x.code]||[]).push(x.name+' ('+stName(x.store)+')'));
+  const dup=Object.entries(codes).filter(([,v])=>v.length>1);
+  const label={r:'Action needed',a:'Check',g:'OK'};
+  let txt=`Walk-in tracker daily check, ${day}\n${all.length} stores: ${notStarted} not started, ${withIssues} with issues\n`;
+  const sections=cms.map(cm=>{
+    const L=rows.filter(r=>(r.s.cm||'No cluster manager')===cm).sort((a,b)=>rank[a.sev]-rank[b.sev]||a.s.name.localeCompare(b.s.name));
+    const ns=L.filter(r=>!r.taps).length,tw=L.reduce((a,r)=>a+r.taps,0),tb=L.reduce((a,r)=>a+r.bills,0);
+    txt+=`\n${cm.toUpperCase()} (${L.length} stores, ${ns} not started)\n`;
+    L.forEach(r=>{txt+=`- ${r.s.name}: ${label[r.sev]}. Walk-ins ${r.taps}, bills ${r.bills}${r.conv!=null?', conversion '+r.conv+'%':''}\n`;r.issues.filter(i=>i.sev!=='i').forEach(i=>{txt+=`    * ${i.t}\n`})});
+    return `<h3>${esc(cm)} <span class="mut" style="font-size:15px">· ${L.length} stores · ${ns} not started · ${tw} walk-ins · ${tb} bills</span></h3>
+    <div class="scroll"><table class="stack"><thead><tr><th>Store</th><th>Status</th><th class="num">Walk-ins</th><th class="num">Bills</th><th class="num">Conv.</th><th>Issues</th></tr></thead><tbody>
+    ${L.map(r=>`<tr><td><button class="lnk" data-act="drill" data-s="${esc(r.s.id)}">${esc(r.s.name)}</button></td><td><span class="badge st-${r.sev}">${label[r.sev]}</span></td><td class="num">${r.taps}</td><td class="num">${r.bills}</td><td class="num">${r.conv==null?'–':r.conv+'%'}</td>
+      <td>${r.issues.length?`<ul class="issue">${r.issues.map(i=>`<li class="sev-${i.sev}">${esc(i.t)}</li>`).join('')}</ul>`:'<span class="mut">No issues</span>'}</td></tr>`).join('')}
+    </tbody></table></div>`;
+  }).join('');
+  if(dup.length)txt+='\nSame billing code used twice: '+dup.map(([c,v])=>c+' = '+v.join(' and ')).join('; ')+'\n';
+  S.checkText=txt;
+  return `<h2>Daily check: ${notStarted} of ${all.length} stores not started, ${withIssues} need attention</h2>
+  <p class="mut">For ${esc(day)} (change the date at the top). Red needs action today, yellow needs checking. Click a store to open its staff detail.${anySales?'':' No sales data is pasted for this day yet, so bill checks are skipped.'}</p>
+  <div class="kpis">
+    <div class="kpi"><span>Stores</span><b>${all.length}</b></div>
+    <div class="kpi lo"><span>Not started</span><b>${notStarted}</b></div>
+    <div class="kpi lo"><span>Need attention</span><b>${withIssues}</b></div>
+    <div class="kpi hi"><span>All OK</span><b>${all.length-withIssues}</b></div>
+  </div>
+  ${dup.length?`<div class="banner"><b>Same billing code given to two people:</b> ${dup.map(([c,v])=>esc(c)+' = '+esc(v.join(' and '))).join('; ')}. Bills for that code can go to the wrong person.</div>`:''}
+  ${sections}
+  <div class="ctl" style="margin-top:16px"><button class="pri" data-act="check-copy">Copy report as text</button>${S.mode==='sheet'?'<button class="ghost" data-act="refresh-sales">Refresh sales data</button>':''}</div>`;
+}
 function vStaff(){
   if(!S.sdraft)S.sdraft=S.cfg.staff.filter(s=>s.store===S.store&&!s.removed).map(s=>({id:s.id,name:s.name,code:s.code||'',designation:s.designation||'',active:s.active!==false}));
   const D=S.sdraft;
@@ -641,6 +702,7 @@ const A={
   drill:el=>{S.store=el.dataset.s;LS.set('wit-store',S.store);S.rstore='cur';location.hash='report'},
   'to-dash':()=>{location.hash='dash'},
   'refresh-sales':async el=>{if(S.busy)return;S.busy=true;el.disabled=true;try{await api('refreshSales');S.days={};lastScope='';await pull();toast('Sales data refreshed')}catch(e){toast(errMsg(e))}finally{S.busy=false;el.disabled=false}},
+  'check-copy':async()=>{try{await navigator.clipboard.writeText(S.checkText||'');toast('Report copied. Paste it into WhatsApp or email.')}catch(e){toast('Copy was blocked by the browser')}},
   'staff-add':()=>{S.sdraft.push({id:'',name:'',code:'',designation:'',active:true});render(true);const L=document.querySelectorAll('[data-sd=name]');if(L.length)L[L.length-1].focus()},
   'staff-rm':el=>{const i=+el.dataset.i,s=S.sdraft[i];if(!s)return;if(!s.id){S.sdraft.splice(i,1);render(true);return}s.removed=true;render(true);toast(`${s.name||'Staff member'} will be removed when you click Save staff`,'Undo',()=>{s.removed=false;render(true)})},
   'staff-discard':()=>{S.sdraft=null;render(true)},
@@ -779,7 +841,7 @@ document.addEventListener('submit',e=>{
     document.activeElement.blur();patch(S.store,S.date,{b:{[bkey(bn)]:rec}}).then(()=>toast(`Bill ${bn} added`));
   }
 });
-function route(){const v=(location.hash||'').slice(1);S.view=['dash','floor','bills','report','staff','setup'].includes(v)?v:(S.cfg&&secured()&&isAdmin()?'dash':'floor');if(S.view==='dash'&&S.cfg&&!isAdmin())S.view='floor';if(S.view!=='staff')S.sdraft=null;if(S.view==='setup'&&S.cfg&&!isAdmin()){location.replace('#floor');return}if(S.view!=='setup')S.draft=null;S.exp=null;render(true)}
+function route(){const v=(location.hash||'').slice(1);S.view=['dash','check','floor','bills','report','staff','setup'].includes(v)?v:(S.cfg&&secured()&&isAdmin()?'dash':'floor');if((S.view==='dash'||S.view==='check')&&S.cfg&&!isAdmin())S.view='floor';if(S.view!=='staff')S.sdraft=null;if(S.view==='setup'&&S.cfg&&!isAdmin()){location.replace('#floor');return}if(S.view!=='setup')S.draft=null;S.exp=null;render(true)}
 window.addEventListener('hashchange',route);
 route();init();
 }
