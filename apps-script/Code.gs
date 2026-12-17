@@ -78,6 +78,19 @@ function storeIndex_() {
   (config_().stores || []).forEach(function (s) { m[norm_(s.name)] = s.id; m[norm_(s.id)] = s.id; if (s.code) m[norm_(s.code)] = s.id; });
   return m;
 }
+/** Store id for an outlet name: exact match first, then a unique match within the same city prefix,
+ *  so "BLR - ROYAL MEENAKSHI MALL" in the billing report finds "BLR - MEENAKSHI MALL". */
+function storeResolver_() {
+  var stores = config_().stores || [], exact = storeIndex_(), memo = {};
+  function split(n) { var s = String(n || '').toUpperCase(), i = s.indexOf('-'); return i > 0 ? [norm_(s.slice(0, i)), norm_(s.slice(i + 1))] : ['', norm_(s)]; }
+  return function (name) {
+    var k = norm_(name); if (!k) return '';
+    if (exact[k]) return exact[k];
+    if (k in memo) return memo[k];
+    var p = split(name), hits = stores.filter(function (s) { var q = split(s.name); return q[0] === p[0] && q[1] && p[1] && (p[1].indexOf(q[1]) >= 0 || q[1].indexOf(p[1]) >= 0); });
+    return (memo[k] = hits.length === 1 ? hits[0].id : '');
+  };
+}
 /** A date cell, or text as yyyy-mm-dd or dd-mm-yyyy (also with / or .), to yyyy-mm-dd. */
 function date_(v) {
   if (v instanceof Date) return Utilities.formatDate(v, tz_(), 'yyyy-MM-dd');
@@ -109,11 +122,11 @@ function datesBetween_(from, to) {
 function buildSales_(cache, mark) {
   var sh = book_().getSheetByName('Sales data'), groups = {}, seen = {};
   if (sh) {
-    var ids = storeIndex_(), C = SALES_COL;
+    var storeOf = storeResolver_(), C = SALES_COL;
     rows_(sh).forEach(function (r) {
       var billNo = String(r[C.bill] === undefined ? '' : r[C.bill]).trim();
       if (!billNo || /^bill\s*number$/i.test(billNo)) return;          // header rows pasted again
-      var st = ids[norm_(r[C.store])], dt = date_(r[C.date]);
+      var st = storeOf(r[C.store]), dt = date_(r[C.date]);
       if (!st || !dt) return;                                           // the TOTAL row, unknown stores
       var who = String(r[C.staff] === undefined ? '' : r[C.staff]).trim();
       if (!who) return;                                                 // no salesperson: an online sale, not counted
@@ -141,7 +154,7 @@ function buildSales_(cache, mark) {
 /** Bills from the Sales data tab for "store|yyyy-mm-dd" pairs: { pair: { billKey: bill } }. */
 function salesFor_(pairs) {
   var cache = CacheService.getScriptCache(), out = {}, got;
-  var sh = book_().getSheetByName('Sales data'), mark = 'v2:' + (sh ? sh.getLastRow() : 0);
+  var sh = book_().getSheetByName('Sales data'), mark = 'v3:' + (sh ? sh.getLastRow() : 0);
   if (cache.get('S|built') !== mark) got = buildSales_(cache, mark);   // new rows pasted: read the tab again now
   else {
     got = {};
