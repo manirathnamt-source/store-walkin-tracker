@@ -115,6 +115,8 @@ function buildSales_(cache, mark) {
       if (!billNo || /^bill\s*number$/i.test(billNo)) return;          // header rows pasted again
       var st = ids[norm_(r[C.store])], dt = date_(r[C.date]);
       if (!st || !dt) return;                                           // the TOTAL row, unknown stores
+      var who = String(r[C.staff] === undefined ? '' : r[C.staff]).trim();
+      if (!who) return;                                                 // no salesperson: an online sale, not counted
       var g = groups[st + '|' + dt] || (groups[st + '|' + dt] = {});
       var key = 'b_' + billNo.toUpperCase().replace(/[^A-Z0-9_-]/g, '_');
       var b = g[key] || (g[key] = { n: billNo, a: num_(r[C.netBill]), s: String(r[C.staff] === undefined ? '' : r[C.staff]).trim(), tm: time24_(r[C.time]), q: 0, pos: true });
@@ -139,7 +141,7 @@ function buildSales_(cache, mark) {
 /** Bills from the Sales data tab for "store|yyyy-mm-dd" pairs: { pair: { billKey: bill } }. */
 function salesFor_(pairs) {
   var cache = CacheService.getScriptCache(), out = {}, got;
-  var sh = book_().getSheetByName('Sales data'), mark = String(sh ? sh.getLastRow() : 0);
+  var sh = book_().getSheetByName('Sales data'), mark = 'v2:' + (sh ? sh.getLastRow() : 0);
   if (cache.get('S|built') !== mark) got = buildSales_(cache, mark);   // new rows pasted: read the tab again now
   else {
     got = {};

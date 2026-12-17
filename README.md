@@ -57,7 +57,7 @@ The GitHub Pages address (manirathnamt-source.github.io/walkins) is a short link
 
 Paste the billing system's **Bill-wise Sales Summary** report into the **Sales data** tab of the data sheet, all 23 columns as they come, from cell A2 (Ctrl+Shift+V pastes values only). Add each new report below the last one; pasting the same rows twice counts them once.
 
-The script groups the item rows into bills by Outlet Name and Bill Number, takes Net Bill Amount once per bill, adds up Total Sold Qty, and credits the bill to the Salesperson code. Bills with a net amount of zero or less (returns) are left out, as is the TOTAL row. The Customer column is never read. Every Salesperson code must match a staff member's billing code on the Staff page.
+The script groups the item rows into bills by Outlet Name and Bill Number, takes Net Bill Amount once per bill, adds up Total Sold Qty, and credits the bill to the Salesperson code. Bills with a blank Salesperson (online sales) and bills with a net amount of zero or less (returns) are left out, as is the TOTAL row. The Customer column is never read. Every Salesperson code must match a staff member's billing code on the Staff page.
 
 The script indexes the tab and reuses it for 5 minutes; Admin can press **Refresh sales data** on the Dashboard to read it straight away.
 
