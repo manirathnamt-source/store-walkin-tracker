@@ -631,7 +631,7 @@ const A={
   logout:()=>{S.login=null;try{localStorage.removeItem('wit-login')}catch(e){}S.draft=null;render(true)},
   nopins:()=>{S.draft.adminPin='';S.draft.secured=false;S.draft.clearPins=true;S.draft.stores.forEach(s=>s.hasPin=false);S.draft.stores.forEach(s=>{delete s.pin;delete s.newpin});toast('Logins turn off when you save');render(true)},
   'go-setup':()=>{location.hash='setup'},
-  'to-today':()=>{S.date=today();render(true)},
+  'to-today':()=>{S.date=today();S.dateManual=false;render(true)},
   tap:el=>{
     if(!canWrite())return;
     const s=el.dataset.s,d=new Date(),dd=pd(S.date);
@@ -791,7 +791,7 @@ document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if
 document.addEventListener('change',e=>{
   const el=e.target;
   if(el.id==='store'){S.store=el.value;LS.set('wit-store',S.store);S.exp=null;S.sdraft=null;render(true);return}
-  if(el.id==='date'){if(el.value){S.date=el.value>today()?today():el.value;subDays(S.date<firstOfPrevMonth()?S.date:firstOfPrevMonth())}S.exp=null;render(true);return}
+  if(el.id==='date'){if(el.value){S.date=el.value>today()?today():el.value;S.dateManual=S.date!==today();subDays(S.date<firstOfPrevMonth()?S.date:firstOfPrevMonth())}S.exp=null;render(true);return}
   const a=el.dataset.act,d=el.dataset.d;
   if(a==='reassign'){patch(S.store,S.date,{w:{[el.dataset.w]:{s:el.value}}});el.blur();toast('Walk-in moved to '+sName(el.value));return}
   if(a==='link'&&el.value){const b=dayDoc(S.store,S.date).b[el.dataset.b];if(b)patch(S.store,S.date,{w:{[el.value]:{o:'sold',b:b.n,a:num(b.a),r:''}}});el.blur();return}
@@ -845,6 +845,13 @@ document.addEventListener('submit',e=>{
 });
 function route(){const v=(location.hash||'').slice(1);S.view=['dash','check','floor','bills','report','staff','setup'].includes(v)?v:(S.cfg&&secured()&&isAdmin()?'dash':'floor');if((S.view==='dash'||S.view==='check')&&S.cfg&&!isAdmin())S.view='floor';if(S.view!=='staff')S.sdraft=null;if(S.view==='setup'&&S.cfg&&!isAdmin()){location.replace('#floor');return}if(S.view!=='setup')S.draft=null;S.exp=null;render(true)}
 window.addEventListener('hashchange',route);
+/* The date follows today: a page left open overnight moves to the new day by itself.
+   A date someone picked by hand (to review a past day) stays until Back to today. */
+S.lastToday=today();
+function rollDay(){const t=today();if(S.lastToday===t)return;S.lastToday=t;if(!S.dateManual){S.date=t;S.exp=null}if(S.range&&S.range.k)A.range({dataset:{k:S.range.k}});else render(true)}
+setInterval(rollDay,30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)rollDay()});
+window.addEventListener('focus',rollDay);
 route();init();
 }
 </script>
