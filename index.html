@@ -358,7 +358,7 @@ function vEmpty(){
 }
 
 function vFloor(){
-  const d=dayDoc(S.store,S.date),{W,B,pos}=dayInfo(d),isToday=S.date===today(),sw=pos?'bills':'sold';
+  const d=dayDoc(S.store,S.date),{W,B,pos}=dayInfo(d),isToday=S.date===today(),sw=pos?'bills':'billed';
   const staff=staffOf(S.store);
   const cnt=id=>{const L=W.filter(w=>(w.s||'-')===id&&w.o!=='x'&&w.o!=='v');const s=pos?B.filter(b=>(matchStaff(S.store,b.s)||(b.w?(b.w.s||'-'):'-'))===id).length:L.filter(w=>w.o==='sold').length;return{n:L.length,s}};
   const tile=(id,name,cls,dg)=>{const c=cnt(id);return `<button class="tile ${cls||''}" data-act="tap" data-s="${esc(id)}" ${canWrite()?'':'disabled'} aria-label="Log a walk-in for ${esc(name)}"><span class="plus">+</span><span><b>${esc(name)}</b>${dg?`<small class="lg">${esc(dg)}</small><small class="sm">${esc((dg.match(/\(([A-Z]+)\)/)||[])[1]||dg)}</small>`:''}</span><span><span class="n">${c.n}</span><small class="lg">${c.s} ${sw} · ${pct(c.s,c.n)} conversion</small><small class="sm">${c.s} ${sw} · ${pct(c.s,c.n)}</small></span></button>`};
@@ -371,7 +371,7 @@ function vFloor(){
   <div class="tiles">${staff.map(s=>tile(s.id,s.name,'',s.designation)).join('')}${tile('-','Unassigned','un')}<button class="tile un" data-act="oth-open" aria-label="Others: courier, housekeeping or new staff"><span class="plus">+</span><span><b>Others</b><small class="lg">Courier · Housekeeping · New staff</small></span><span><span class="n">${vis.length}</span><small class="lg">${OTHERS.map(k=>k+' '+vis.filter(w=>w.r===k).length).join(' · ')}</small><small class="sm">${OTHERS.map(k=>k[0]+' '+vis.filter(w=>w.r===k).length).join(' · ')}</small></span></button></div>${othPanel}
   <p class="hint">Tap your tile each time you start attending a customer. Wrong person? Change the name on the walk-in below. ${tot.length} walk-ins, ${sold.length} ${sw}${pos?" (from Sales data)":""}, ${pct(sold.length,tot.length)} conversion at ${esc(stName(S.store))} ${isToday?'today':'on '+esc(S.date)}.</p>
   <h2>Waiting for an outcome <span class="mut">(${open.length})</span></h2>
-  <div class="list">${open.length?open.map(rowOpen).join(''):'<p class="mut">No open walk-ins. Each new tap appears here until it is marked sold, no sale or service.</p>'}</div>
+  <div class="list">${open.length?open.map(rowOpen).join(''):'<p class="mut">No open walk-ins. Each new tap waits here until it is marked Billed, Not billed or Service only.</p>'}</div>
   <h3>Closed ${isToday?'today':''} (${closed.length})</h3>
   <div class="list">${closed.map(rowClosed).join('')||'<p class="mut">None yet.</p>'}</div>`;
 }
@@ -383,16 +383,17 @@ function rowOpen(w){
   const e=S.exp&&S.exp.id===w.id?S.exp.mode:null;
   let ex='';
   if(e==='sold')ex=`<div class="ex"><div><label for="bn-${w.id}">Bill number</label><input id="bn-${w.id}" type="text" data-f="bn" autocomplete="off"></div><div><label for="ba-${w.id}">Amount (₹)</label><input id="ba-${w.id}" type="text" inputmode="decimal" data-f="ba"></div><button class="pri" data-act="save-sold" data-w="${w.id}">Save</button><button class="ghost" data-act="cancel">Cancel</button></div>`;
-  if(e==='lost')ex=`<div class="ex">${(S.cfg.reasons||DEF_REASONS).map(r=>`<button class="chip" data-act="save-lost" data-w="${w.id}" data-r="${esc(r)}">${esc(r)}</button>`).join('')}<button class="ghost sm" data-act="cancel">Cancel</button></div>`;
+  if(e==='lost')ex=`<div class="ex">${(S.cfg.reasons||DEF_REASONS).map(r=>`<button class="chip" data-act="save-lost" data-w="${w.id}" data-r="${esc(r)}">${esc(r)}</button>`).join('')}<button class="chip" data-act="save-lost" data-w="${w.id}" data-r="">No reason</button><button class="ghost sm" data-act="cancel">Cancel</button></div>`;
   return `<div class="row" data-row="${w.id}"><span class="t">${hm(w.t)}</span>${staffSel(w.s,'reassign',w.id)}${w.late?'<span class="badge b-warn">added later</span>':''}
-  <div class="acts"><button class="pri sm" data-act="exp" data-m="sold" data-w="${w.id}">Sold</button><button class="warn sm" data-act="exp" data-m="lost" data-w="${w.id}">No sale</button><button class="sm" data-act="svc" data-w="${w.id}" title="Service, repair or delivery visit: left out of conversion">Service only</button>${isAdmin()?`<button class="ghost sm" data-act="del" data-w="${w.id}" aria-label="Delete mistaken tap">✕</button>`:''}</div>${ex}</div>`;
+  <div class="acts"><button class="pri sm" data-act="billed" data-w="${w.id}">Billed</button><button class="warn sm" data-act="exp" data-m="lost" data-w="${w.id}">Not billed</button><button class="sm" data-act="svc" data-w="${w.id}" title="Service, repair or delivery visit: left out of conversion">Service only</button>${isAdmin()?`<button class="ghost sm" data-act="del" data-w="${w.id}" aria-label="Delete mistaken tap">✕</button>`:''}</div>${ex}</div>`;
 }
 function rowClosed(w){
-  const o=w.o==='sold'?`<span class="badge b-sold">Sold</span> Bill ${esc(w.b||'–')} · ${inr(w.amt)} ${w.ver?'<span class="badge b-ok">matched</span>':w.nf?'<span class="badge b-bad">bill not in POS</span>':''}`
-   :w.o==='lost'?`<span class="badge b-lost">No sale</span> ${esc(w.r||'')}`:w.o==='v'?`<span class="badge b-x">${esc(w.r||'Other')}</span>`:'<span class="badge b-x">Service only</span>';
+  const e=S.exp&&S.exp.id===w.id?S.exp.mode:null;
+  const o=w.o==='sold'?`<span class="badge b-sold">Billed</span>${w.b?` Bill ${esc(w.b)}${w.amt?' · '+inr(w.amt):''}`:''} ${w.ver?'<span class="badge b-ok">matched</span>':w.nf?'<span class="badge b-bad">bill not in POS</span>':''}`
+   :w.o==='lost'?`<span class="badge b-lost">Not billed</span> ${esc(w.r||'')}`:w.o==='v'?`<span class="badge b-x">${esc(w.r||'Other')}</span>`:'<span class="badge b-x">Service only</span>';
   if(w.o==='v')return `<div class="row"><span class="t">${hm(w.t)}</span><b>Others</b><span>${o}</span>${isAdmin()?`<div class="acts"><button class="ghost sm" data-act="del" data-w="${w.id}" aria-label="Remove entry">✕</button></div>`:''}</div>`;
   const tk=w.ct?`<span class="mut" style="font-size:14px">marked ${hm(w.ct)} · ${Math.max(0,Math.round((w.ct-w.t)/60000))} min</span>`:'';
-  return `<div class="row"><span class="t">${hm(w.t)}</span>${staffSel(w.s,'reassign',w.id)}<span>${o}</span>${tk}<div class="acts"><button class="ghost sm" data-act="reopen" data-w="${w.id}">Reopen</button></div></div>`;
+  return `<div class="row"><span class="t">${hm(w.t)}</span>${staffSel(w.s,'reassign',w.id)}<span>${o}</span>${tk}<div class="acts">${w.o==='sold'&&!w.b&&e!=='sold'?`<button class="ghost sm" data-act="exp" data-m="sold" data-w="${w.id}">Add bill no. (optional)</button>`:''}<button class="ghost sm" data-act="reopen" data-w="${w.id}">Reopen</button></div>${e==='sold'?`<div class="ex"><div><label for="bn-${w.id}">Bill number</label><input id="bn-${w.id}" type="text" data-f="bn" autocomplete="off"></div><div><label for="ba-${w.id}">Amount (₹, optional)</label><input id="ba-${w.id}" type="text" inputmode="decimal" data-f="ba"></div><button class="pri" data-act="save-sold" data-w="${w.id}">Save</button><button class="ghost" data-act="cancel">Cancel</button></div>`:''}</div>`;
 }
 
 function vBills(){
@@ -485,7 +486,7 @@ function vReport(dash){
   <p class="hint">Stores with no walk-ins recorded in this period show a dash and sit at the bottom.</p>`:''}
   <div${dash?' hidden':''}>
   <h3>Conversion by staff</h3>
-  <div class="scroll"><table><thead><tr><th>Staff</th><th class="num">Walk-ins</th><th class="num">Bills</th><th>Conversion</th><th class="num">Sales</th><th class="num">Avg bill</th><th class="num">Avg minutes</th><th class="num">No sale</th><th>Top reason lost</th><th class="num">Matched to POS</th><th class="num">Missed taps</th></tr></thead><tbody>
+  <div class="scroll"><table><thead><tr><th>Staff</th><th class="num">Walk-ins</th><th class="num">Bills</th><th>Conversion</th><th class="num">Sales</th><th class="num">Avg bill</th><th class="num">Avg minutes</th><th class="num">Not billed</th><th>Top reason lost</th><th class="num">Matched to POS</th><th class="num">Missed taps</th></tr></thead><tbody>
   ${R.map(r=>`<tr><td><b>${esc(sName(r.id))}</b>${((S.cfg.staff.find(x=>x.id===r.id)||{}).designation)?`<br><span class="mut" style="font-size:13px">${esc(S.cfg.staff.find(x=>x.id===r.id).designation)}</span>`:''}${all&&r.id!=='-'?`<br><span class="mut" style="font-size:13px">${esc(stName((S.cfg.staff.find(x=>x.id===r.id)||{}).store))}</span>`:''}</td><td class="num">${r.walk}</td><td class="num">${r.sold}</td><td><div style="display:flex;gap:8px;align-items:center"><b style="width:3em">${pct(r.sold,r.walk)}</b><div class="bar" style="flex:1"><i style="width:${r.walk?Math.round(r.sold*100/r.walk):0}%"></i></div></div></td><td class="num">${inr(r.sales)}</td><td class="num">${r.sold?inr(r.sales/r.sold):'–'}</td><td class="num">${r.mn?Math.round(r.mins/r.mn):'–'}</td><td class="num">${r.lost}</td><td>${topR(r)}</td><td class="num">${r.ver} of ${r.sold}${r.nf?` <span class="badge b-bad">${r.nf} not found</span>`:''}</td><td class="num">${r.missed?`<span class="badge b-warn">${r.missed}</span>`:'0'}</td></tr>`).join('')||'<tr><td colspan="11" class="mut">No data for this period.</td></tr>'}
   </tbody></table></div>
   <p class="hint">“Avg minutes” is the time from the tap to marking the outcome. “Matched to POS” counts sales whose bill number was found in the imported bills. “Missed taps” are POS bills by that person with no walk-in recorded.</p>
@@ -642,6 +643,7 @@ const A={
   },
   exp:el=>{S.exp={id:el.dataset.w,mode:el.dataset.m};render(true);const i=document.querySelector(`[data-row="${el.dataset.w}"] input`);if(i)i.focus()},
   cancel:()=>{S.exp=null;render(true)},
+  billed:el=>{S.exp=null;patch(S.store,S.date,{w:{[el.dataset.w]:{o:'sold',r:'',ct:Date.now()}}});toast('Marked billed')},
   'save-sold':el=>{
     const id=el.dataset.w,row=el.closest('.row'),bn=row.querySelector('[data-f=bn]').value.trim();let a=num(row.querySelector('[data-f=ba]').value);
     if(!bn){toast('Enter the bill number');return}
@@ -649,7 +651,7 @@ const A={
     const dup=Object.entries(d.w||{}).find(([wid,w])=>wid!==id&&w&&!w.del&&w.o==='sold'&&w.b&&bkey(w.b)===k);
     if(dup){toast(`Bill ${bn} is already linked to ${sName(dup[1].s)}’s walk-in`);return}
     if(!a&&d.b&&d.b[k])a=num(d.b[k].a);
-    S.exp=null;patch(S.store,S.date,{w:{[id]:{o:'sold',b:bn,a,ct:Date.now()}}});document.activeElement.blur();render(true);toast(`Sale saved: bill ${bn}`);
+    const cur=d.w&&d.w[id];S.exp=null;patch(S.store,S.date,{w:{[id]:{o:'sold',b:bn,a,...(cur&&cur.o==='sold'&&cur.ct?{}:{ct:Date.now()})}}});document.activeElement.blur();render(true);toast(`Bill ${bn} added`);
   },
   'save-lost':el=>{S.exp=null;patch(S.store,S.date,{w:{[el.dataset.w]:{o:'lost',r:el.dataset.r,ct:Date.now()}}})},
   svc:el=>patch(S.store,S.date,{w:{[el.dataset.w]:{o:'x',ct:Date.now()}}}),
@@ -670,7 +672,7 @@ const A={
   copycsv:async()=>{
     const all=S.rstore==='all'&&isAdmin(),which=all?(S.rcm?stores().filter(s=>s.cm===S.rcm).map(s=>s.id):'all'):S.store,{R}=aggregate(S.range.from,S.range.to,which);
     const q=v=>{const s=String(v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
-    const L=[['Staff','Walk-ins','Sold','Conversion %','Sales','Avg bill','No sale','Matched to POS','Missed taps'].join(',')].concat(R.map(r=>[sName(r.id),r.walk,r.sold,r.walk?Math.round(r.sold*100/r.walk):0,Math.round(r.sales),r.sold?Math.round(r.sales/r.sold):0,r.lost,r.ver,r.missed].map(q).join(',')));
+    const L=[['Staff','Walk-ins','Bills','Conversion %','Sales','Avg bill','Not billed','Matched to POS','Missed taps'].join(',')].concat(R.map(r=>[sName(r.id),r.walk,r.sold,r.walk?Math.round(r.sold*100/r.walk):0,Math.round(r.sales),r.sold?Math.round(r.sales/r.sold):0,r.lost,r.ver,r.missed].map(q).join(',')));
     try{await navigator.clipboard.writeText(L.join('\n'));toast('Copied. Paste into Excel or Sheets.')}catch(e){toast('Copy was blocked by the browser')}
   },
   setsheet:async()=>{
